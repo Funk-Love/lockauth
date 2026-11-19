@@ -84,6 +84,17 @@ export interface WhitelistEntry {
   registered: boolean;
 }
 
+export interface RedirectRule {
+  id: number;
+  pattern: string;
+  note: string | null;
+  enabled: boolean;
+  added_by: number;
+  added_at: string;
+  updated_at: string;
+  adder: { id: number; name: string; email: string } | null;
+}
+
 export interface BlacklistEntry {
   id: number;
   email: string;
@@ -91,6 +102,26 @@ export interface BlacklistEntry {
   blocked_by: number;
   blocked_at: string;
   blocker: { id: number; name: string; email: string } | null;
+}
+
+export interface MemberBadge {
+  badge: string;
+  name: string;
+  title: string;
+  description: string;
+  earned_at: string | null;
+  claimed_at: string;
+  /** 第几位领到 */
+  serial: number | null;
+}
+
+export interface BadgeHolder {
+  id: number;
+  user: { id: number; name: string; email: string } | null;
+  earned_at: string | null;
+  claimed_at: string;
+  revoked_at: string | null;
+  revoker: { id: number; name: string; email: string } | null;
 }
 
 export interface AvatarResult {
@@ -285,6 +316,14 @@ export const api = {
 
   activity: (limit = 30) => request<{ success: boolean } & Activity>('/auth/me/activity', { query: { limit } }),
 
+  badges: () => request<{ success: boolean; badges: MemberBadge[] }>('/auth/me/badges'),
+
+  claimBadge: (code: string) =>
+    request<{ success: boolean; new: boolean; message: string; badge: MemberBadge }>('/auth/me/badges/claim', {
+      method: 'POST',
+      body: { code },
+    }),
+
   // -------------------------------------------------------------- 管理
   admin: {
     overview: () => request<{ success: boolean } & Overview>('/admin/overview'),
@@ -321,6 +360,25 @@ export const api = {
 
     removeBlacklist: (email: string) =>
       request<{ success: boolean }>(`/admin/blacklist/${encodeURIComponent(email)}`, { method: 'DELETE' }),
+
+    redirects: () => request<{ success: boolean; builtin: string[]; rules: RedirectRule[] }>('/admin/redirects'),
+
+    addRedirect: (data: { pattern: string; note?: string }) =>
+      request<{ success: boolean; rule: RedirectRule }>('/admin/redirects', { method: 'POST', body: data }),
+
+    updateRedirect: (id: number, data: { note?: string; enabled?: boolean }) =>
+      request<{ success: boolean; rule: RedirectRule }>(`/admin/redirects/${id}`, { method: 'PUT', body: data }),
+
+    removeRedirect: (id: number) => request<{ success: boolean }>(`/admin/redirects/${id}`, { method: 'DELETE' }),
+
+    badges: (badge = 'halloween-2026') =>
+      request<{ success: boolean; badge: Omit<MemberBadge, 'earned_at' | 'claimed_at' | 'serial'>; holders: BadgeHolder[]; available: boolean }>(
+        '/admin/badges',
+        { query: { badge } },
+      ),
+
+    setBadgeRevoked: (id: number, revoked: boolean) =>
+      request<{ success: boolean; message: string }>(`/admin/badges/${id}/revoked`, { method: 'PUT', query: { revoked } }),
 
     logs: (q: { page?: number; per_page?: number; action?: string; search?: string; result?: string; user_id?: number }) =>
       request<{ success: boolean; logs: AuthLog[]; pagination: Pagination }>('/admin/logs', { query: q }),

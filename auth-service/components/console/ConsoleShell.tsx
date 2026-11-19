@@ -4,12 +4,14 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  Award,
   Ban,
   DoorOpen,
   Gauge,
   KeyRound,
   LogOut,
   Menu,
+  Route,
   ScrollText,
   UserRound,
   Users,
@@ -39,6 +41,8 @@ const ADMIN: NavItem[] = [
   { href: '/admin/users', label: '成员', icon: Users },
   { href: '/admin/whitelist', label: '校友白名单', icon: UserRoundCheck },
   { href: '/admin/blacklist', label: '黑名单', icon: Ban },
+  { href: '/admin/redirects', label: '回跳地址', icon: Route },
+  { href: '/admin/badges', label: '纪念徽章', icon: Award },
   { href: '/admin/logs', label: '操作日志', icon: ScrollText },
 ];
 

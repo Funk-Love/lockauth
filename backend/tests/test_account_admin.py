@@ -280,6 +280,31 @@ def test_service_avatars(client, db, monkeypatch):
     assert client.get("/api/auth/service/avatars", headers={"X-Service-Key": "ai-key"}).status_code == 200
 
 
+def test_service_users(client, db, monkeypatch):
+    from config import settings
+
+    monkeypatch.setattr(settings, "service_keys", {"lockplan": "plan-key"})
+    user = make_user(db, email="Member@zju.edu.cn", admin=True)
+    make_user(db, email="gone@zju.edu.cn", name="小钥", active=False)
+    user.avatar_key = f"avatars/{user.id}/{'a' * 32}.png"
+    db.commit()
+
+    assert client.get("/api/auth/service/users").status_code == 401
+    assert client.get("/api/auth/service/users", headers={"X-Service-Key": "wrong"}).status_code == 401
+    assert client.get("/api/auth/service/users", headers=auth_header(user)).status_code == 401
+
+    res = client.get("/api/auth/service/users", headers={"X-Service-Key": "plan-key"}).json()
+    assert res["success"] is True
+    assert [set(u) for u in res["users"]] == [{"id", "name", "email", "is_active", "is_admin", "avatar_url"}] * 2
+    first, second = res["users"]
+    assert first["id"] < second["id"]
+    assert first == {**first, "email": "member@zju.edu.cn", "name": "小锁", "is_active": True, "is_admin": True}
+    assert first["avatar_url"]
+    assert second["is_active"] is False and second["is_admin"] is False and second["avatar_url"] is None
+    small = client.get("/api/auth/service/users?style=avatarsm", headers={"X-Service-Key": "plan-key"}).json()
+    assert "w_64" in small["users"][0]["avatar_url"]
+
+
 def test_production_requires_jwt_secret(monkeypatch):
     """代码公开，默认密钥谁都知道：生产环境没配真密钥就不许启动。"""
     from config import DEV_JWT_SECRET, Settings

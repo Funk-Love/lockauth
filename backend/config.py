@@ -81,6 +81,10 @@ class Settings:
     public_files_url: str = field(default_factory=lambda: os.getenv(
         "PUBLIC_FILES_URL", "https://lock-publicfiles.oss-cn-hangzhou.aliyuncs.com"))
 
+    # 2026 万圣夜纪念徽章：主站彩蛋进阶后生成领取码，用这把钥匙核对（十六进制，和主站推导出的一致）。
+    # 没配就不开放领取
+    hw26_badge_key: str = field(default_factory=lambda: os.getenv("HW26_BADGE_KEY", "").strip())
+
     # 登录记录保留天数，启动时清理更早的
     audit_retention_days: int = field(default_factory=lambda: int(os.getenv("AUDIT_RETENTION_DAYS", "180")))
 

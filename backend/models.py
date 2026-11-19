@@ -51,6 +51,27 @@ class User(Base):
         return {"id": self.id, "name": self.name, "email": self.email}
 
 
+class UserBadge(Base):
+    """成员领到的纪念徽章。一人一枚；同一个领取码只能用一次。收回时不删记录，只记收回时间。"""
+
+    __tablename__ = "user_badges"
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "badge", name="uq_user_badges_user_badge"),
+        sa.UniqueConstraint("badge", "ref", name="uq_user_badges_badge_ref"),
+    )
+
+    id: Mapped[int] = mapped_column(sa.Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(sa.Integer, sa.ForeignKey("users.id"), nullable=False, index=True)
+    badge: Mapped[str] = mapped_column(sa.String(50), nullable=False, index=True)
+    # 领取码去掉分隔符后的正文
+    ref: Mapped[str | None] = mapped_column(sa.String(64))
+    # 彩蛋完成的时刻（领取码里带的）
+    earned_at: Mapped[datetime | None] = mapped_column(sa.DateTime)
+    claimed_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False, default=datetime.utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime)
+    revoked_by: Mapped[int | None] = mapped_column(sa.Integer)
+
+
 class VerificationCode(Base):
     __tablename__ = "verification_codes"
 
@@ -109,6 +130,32 @@ class EmailWhitelist(Base):
             "note": self.note,
             "added_by": self.added_by,
             "added_at": iso(self.added_at),
+        }
+
+
+class RedirectRule(Base):
+    """管理员在后台加的回跳地址规则，可以随时开关。.env 里的 ALLOWED_REDIRECT_URIS 是内置规则，不在这张表里。"""
+
+    __tablename__ = "redirect_rules"
+
+    id: Mapped[int] = mapped_column(sa.Integer, primary_key=True, autoincrement=True)
+    # 规范化后的规则，写法见 services/redirects.py
+    pattern: Mapped[str] = mapped_column(sa.String(300), unique=True, nullable=False)
+    note: Mapped[str | None] = mapped_column(sa.String(200))
+    enabled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True)
+    added_by: Mapped[int] = mapped_column(sa.Integer, sa.ForeignKey("users.id"), nullable=False)
+    added_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False, default=datetime.utcnow)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "pattern": self.pattern,
+            "note": self.note,
+            "enabled": self.enabled,
+            "added_by": self.added_by,
+            "added_at": iso(self.added_at),
+            "updated_at": iso(self.updated_at),
         }
 
 

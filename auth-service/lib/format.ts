@@ -124,6 +124,7 @@ const ACTIONS: Record<string, string> = {
   update_profile: '修改资料',
   sso_authorize: '授权登录',
   service_access: '访问服务',
+  claim_badge: '领取徽章',
   'admin.enable_user': '恢复账号',
   'admin.disable_user': '停用账号',
   'admin.grant_admin': '设为管理员',
@@ -133,6 +134,13 @@ const ACTIONS: Record<string, string> = {
   'admin.whitelist_add': '加入白名单',
   'admin.whitelist_update': '修改白名单',
   'admin.whitelist_remove': '移出白名单',
+  'admin.badge_revoke': '收回徽章',
+  'admin.badge_restore': '恢复徽章',
+  'admin.redirect_add': '添加回跳地址',
+  'admin.redirect_update': '修改回跳地址',
+  'admin.redirect_enable': '开启回跳地址',
+  'admin.redirect_disable': '关闭回跳地址',
+  'admin.redirect_remove': '删除回跳地址',
 };
 
 export function actionLabel(action: string, success = true): string {
@@ -143,6 +151,7 @@ export function actionLabel(action: string, success = true): string {
 export const SERVICE_META: Record<string, { name: string; tint: string }> = {
   cloud: { name: 'LockCloud', tint: 'var(--brass)' },
   ai: { name: 'LockAI', tint: 'var(--amber)' },
+  plan: { name: 'LockPlan', tint: 'var(--lilac)' },
   main: { name: '主页', tint: 'var(--fg-soft)' },
   auth: { name: 'LockAuth', tint: 'var(--accent)' },
   local: { name: '本地开发', tint: 'var(--fg-faint)' },

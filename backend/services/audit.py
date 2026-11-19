@@ -18,7 +18,7 @@ logger = logging.getLogger("lockauth.audit")
 # 给用户看的动作；管理员动作以 admin. 开头
 USER_ACTIONS = (
     "login", "register", "reset_password", "change_password",
-    "update_profile", "sso_authorize", "service_access",
+    "update_profile", "sso_authorize", "service_access", "claim_badge",
 )
 
 

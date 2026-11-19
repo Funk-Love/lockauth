@@ -4,13 +4,14 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRight, ShieldCheck } from 'lucide-react';
-import { api, type Activity } from '@/lib/api';
+import { api, type Activity, type MemberBadge } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { greeting, relativeTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { ActivityList } from '@/components/console/ActivityList';
 import { SectionTitle } from '@/components/console/ConsoleShell';
 import { PassCard } from '@/components/console/PassCard';
+import { MedalArt } from '@/components/badge/MedalStage';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -18,11 +19,13 @@ function Hallway() {
   const { user } = useAuth();
   const welcome = useSearchParams().get('welcome') === '1';
   const [activity, setActivity] = useState<Activity | null>(null);
+  const [badges, setBadges] = useState<MemberBadge[]>([]);
   const today = useMemo(() => new Date(), []);
   const hello = useMemo(() => greeting(today), [today]);
 
   useEffect(() => {
     api.activity(8).then(setActivity).catch(() => setActivity({ logs: [], services: {}, stats: { logins_30d: 0, member_days: 1, is_alumni: false } }));
+    api.badges().then((res) => setBadges(res.badges)).catch(() => undefined);
   }, []);
 
   if (!user) return null;
@@ -55,7 +58,7 @@ function Hallway() {
       </section>
 
       {/* 最近动态 + 管理入口 */}
-      <section className={cn('grid gap-6 animate-rise [animation-delay:200ms]', user.is_admin && 'lg:grid-cols-[1fr_300px]')}>
+      <section className={cn('grid gap-6 animate-rise [animation-delay:200ms]', (user.is_admin || badges.length > 0) && 'lg:grid-cols-[1fr_300px]')}>
         <div>
           <SectionTitle
             aside={
@@ -71,19 +74,40 @@ function Hallway() {
           </div>
         </div>
 
-        {user.is_admin && (
-          <div>
-            <SectionTitle>管理</SectionTitle>
-            <Link href="/admin" className="card group flex items-center gap-3 p-4 transition-colors hover:border-line">
-              <span className="flex size-9 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
-                <ShieldCheck className="size-[18px]" />
-              </span>
-              <span className="flex-1">
-                <span className="block text-[14px] text-fg">管理后台</span>
-                <span className="block text-[12.5px] text-fg-faint">成员、白名单、操作日志</span>
-              </span>
-              <ArrowRight className="size-4 text-fg-ghost transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
-            </Link>
+        {(user.is_admin || badges.length > 0) && (
+          <div className="space-y-6">
+            {badges.length > 0 && (
+              <div>
+                <SectionTitle>徽章</SectionTitle>
+                {badges.map((b) => (
+                  <Link key={b.badge} href="/dashboard/badges" className="card group flex items-center gap-3.5 p-3.5 transition-colors hover:border-line">
+                    <MedalArt className="w-12 shrink-0 transition-transform duration-500 ease-[var(--ease-out)] group-hover:rotate-[-8deg] group-hover:scale-105" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-serif-sc text-[15px] font-semibold text-fg">{b.title}</span>
+                      <span className="block text-[12.5px] text-fg-faint">
+                        {b.name}{b.serial ? ` · No.${String(b.serial).padStart(2, '0')}` : ''}
+                      </span>
+                    </span>
+                    <ArrowRight className="size-4 text-fg-ghost transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
+                  </Link>
+                ))}
+              </div>
+            )}
+            {user.is_admin && (
+              <div>
+                <SectionTitle>管理</SectionTitle>
+                <Link href="/admin" className="card group flex items-center gap-3 p-4 transition-colors hover:border-line">
+                  <span className="flex size-9 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
+                    <ShieldCheck className="size-[18px]" />
+                  </span>
+                  <span className="flex-1">
+                    <span className="block text-[14px] text-fg">管理后台</span>
+                    <span className="block text-[12.5px] text-fg-faint">成员、白名单、操作日志</span>
+                  </span>
+                  <ArrowRight className="size-4 text-fg-ghost transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
+                </Link>
+              </div>
+            )}
           </div>
         )}
       </section>

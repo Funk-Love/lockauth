@@ -1,4 +1,4 @@
-"""/api/admin：用户、黑白名单（与旧版兼容），以及概览数据、审计日志、管理员授权（新）。"""
+"""/api/admin：用户、黑白名单（与旧版兼容），以及概览数据、审计日志、管理员授权、回跳地址（新）。"""
 
 from __future__ import annotations
 
@@ -11,12 +11,22 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from config import settings
 from database import get_db
 from deps import RequestMeta, admin_user, request_meta
 from errors import ApiError, ErrorCode, invalid
-from models import AuthLog, EmailBlacklist, EmailWhitelist, User
-from schemas import BlacklistBody, UserRoleBody, UserStatusBody, WhitelistBody, WhitelistUpdateBody
-from services import audit
+from models import AuthLog, EmailBlacklist, EmailWhitelist, RedirectRule, User, UserBadge
+from schemas import (
+    BlacklistBody,
+    RedirectRuleBody,
+    RedirectRuleUpdateBody,
+    UserRoleBody,
+    UserStatusBody,
+    WhitelistBody,
+    WhitelistUpdateBody,
+)
+from services import audit, badges
+from services.redirects import clean_rule, parse_rule
 from validation import ZJU_DOMAIN, check_email_format, normalize_email
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -218,6 +228,79 @@ def remove_whitelist(whitelist_id: int, admin: User = Depends(admin_user), db: S
     return {"success": True, "message": "邮箱已从白名单移除"}
 
 
+# ---------------------------------------------------------------- 回跳地址（新）
+
+def _builtin_rules() -> list[str]:
+    return [str(r) for r in map(parse_rule, settings.allowed_redirect_uris) if r]
+
+
+@router.get("/redirects")
+def list_redirects(admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    rules = db.query(RedirectRule).order_by(RedirectRule.added_at.desc(), RedirectRule.id.desc()).all()
+    people = {u.id: u for u in db.query(User).filter(User.id.in_({r.added_by for r in rules}))}
+    items = []
+    for rule in rules:
+        data = rule.to_dict()
+        adder = people.get(rule.added_by)
+        data["adder"] = adder.brief() if adder else None
+        items.append(data)
+    return {"success": True, "builtin": _builtin_rules(), "rules": items}
+
+
+@router.post("/redirects", status_code=201)
+def add_redirect(body: RedirectRuleBody, admin: User = Depends(admin_user), db: Session = Depends(get_db),
+                 meta: RequestMeta = Depends(request_meta)):
+    rule, error = clean_rule(body.pattern)
+    if error:
+        raise invalid(error, "pattern")
+    pattern = str(rule)
+    if pattern in _builtin_rules():
+        raise invalid("这是内置地址，已经生效", "pattern")
+    if db.query(RedirectRule).filter_by(pattern=pattern).first():
+        raise invalid("这个地址已经在列表里", "pattern")
+    now = datetime.utcnow()
+    entry = RedirectRule(pattern=pattern, note=(body.note or "").strip()[:200] or None,
+                         enabled=body.enabled is not False, added_by=admin.id, added_at=now, updated_at=now)
+    db.add(entry)
+    db.commit()
+    audit.record(db, "admin.redirect_add", meta, user=admin, detail={"pattern": pattern, "enabled": entry.enabled})
+    return JSONResponse({"success": True, "message": "已添加", "rule": entry.to_dict()}, status_code=201)
+
+
+@router.put("/redirects/{rule_id}")
+def update_redirect(rule_id: int, body: RedirectRuleUpdateBody, admin: User = Depends(admin_user),
+                    db: Session = Depends(get_db), meta: RequestMeta = Depends(request_meta)):
+    entry = db.get(RedirectRule, rule_id)
+    if not entry:
+        raise invalid("规则不存在")
+    fields = body.model_dump(exclude_unset=True)
+    action = None
+    if "note" in fields:
+        entry.note = (fields["note"] or "").strip()[:200] or None
+        action = "admin.redirect_update"
+    if fields.get("enabled") is not None and fields["enabled"] != entry.enabled:
+        entry.enabled = fields["enabled"]
+        action = "admin.redirect_enable" if entry.enabled else "admin.redirect_disable"
+    if action:
+        entry.updated_at = datetime.utcnow()
+        db.commit()
+        audit.record(db, action, meta, user=admin, detail={"pattern": entry.pattern})
+    return {"success": True, "message": "已更新", "rule": entry.to_dict()}
+
+
+@router.delete("/redirects/{rule_id}")
+def remove_redirect(rule_id: int, admin: User = Depends(admin_user), db: Session = Depends(get_db),
+                    meta: RequestMeta = Depends(request_meta)):
+    entry = db.get(RedirectRule, rule_id)
+    if not entry:
+        raise invalid("规则不存在")
+    pattern = entry.pattern
+    db.delete(entry)
+    db.commit()
+    audit.record(db, "admin.redirect_remove", meta, user=admin, detail={"pattern": pattern})
+    return {"success": True, "message": "已删除"}
+
+
 # ---------------------------------------------------------------- 概览（新）
 
 @router.get("/overview")
@@ -336,6 +419,44 @@ def list_logs(page: int = 1, per_page: int = 30, action: str = "", search: str =
         data["user_name"] = person.name if person else None
         items.append(data)
     return {"success": True, "logs": items, "pagination": pagination}
+
+
+# ---------------------------------------------------------------- 纪念徽章
+
+@router.get("/badges")
+def list_badges(badge: str = "halloween-2026", admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """某枚徽章的全部领取记录，按领取先后；收回的也在，带收回时间。"""
+    entries = db.query(UserBadge).filter_by(badge=badge).order_by(UserBadge.claimed_at, UserBadge.id).all()
+    people = {u.id: u for u in db.query(User).filter(User.id.in_({e.user_id for e in entries} | {e.revoked_by for e in entries if e.revoked_by}))}
+    items = []
+    for entry in entries:
+        holder = people.get(entry.user_id)
+        revoker = people.get(entry.revoked_by) if entry.revoked_by else None
+        items.append({
+            "id": entry.id,
+            "user": holder.brief() if holder else None,
+            "earned_at": entry.earned_at.isoformat() if entry.earned_at else None,
+            "claimed_at": entry.claimed_at.isoformat(),
+            "revoked_at": entry.revoked_at.isoformat() if entry.revoked_at else None,
+            "revoker": revoker.brief() if revoker else None,
+        })
+    info = badges.CATALOG.get(badge, {"name": badge, "title": badge, "description": ""})
+    return {"success": True, "badge": {"badge": badge, **info}, "holders": items,
+            "available": badges.hw26_available()}
+
+
+@router.put("/badges/{entry_id}/revoked")
+def set_badge_revoked(entry_id: int, revoked: bool = Query(...), admin: User = Depends(admin_user),
+                      db: Session = Depends(get_db), meta: RequestMeta = Depends(request_meta)):
+    entry = db.get(UserBadge, entry_id)
+    if not entry:
+        raise ApiError(ErrorCode.NOT_FOUND, "记录不存在", 404)
+    entry.revoked_at = datetime.utcnow() if revoked else None
+    entry.revoked_by = admin.id if revoked else None
+    db.commit()
+    audit.record(db, "admin.badge_revoke" if revoked else "admin.badge_restore", meta, user=admin,
+                 detail={"badge": entry.badge, "user_id": entry.user_id})
+    return {"success": True, "message": "已收回" if revoked else "已恢复"}
 
 
 @router.get("/users/{user_id}")

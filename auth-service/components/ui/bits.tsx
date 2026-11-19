@@ -7,7 +7,7 @@ import { initials } from '@/lib/format';
 
 // ---------------------------------------------------------------- Badge
 
-type BadgeTone = 'neutral' | 'accent' | 'danger' | 'warn' | 'brass';
+type BadgeTone = 'neutral' | 'accent' | 'danger' | 'warn' | 'brass' | 'lilac';
 
 export function Badge({ tone = 'neutral', children, className, dot }: { tone?: BadgeTone; children: React.ReactNode; className?: string; dot?: boolean }) {
   return (
@@ -19,6 +19,7 @@ export function Badge({ tone = 'neutral', children, className, dot }: { tone?: B
         tone === 'danger' && 'border-[oklch(0.71_0.14_27/0.3)] bg-danger-soft text-danger',
         tone === 'warn' && 'border-[oklch(0.82_0.11_85/0.3)] bg-[oklch(0.82_0.11_85/0.1)] text-warn',
         tone === 'brass' && 'border-[oklch(0.78_0.1_78/0.3)] bg-[oklch(0.78_0.1_78/0.1)] text-brass',
+        tone === 'lilac' && 'border-[oklch(0.76_0.1_345/0.3)] bg-[oklch(0.76_0.1_345/0.1)] text-lilac',
         className,
       )}
     >

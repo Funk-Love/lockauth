@@ -15,6 +15,7 @@ os.environ.update({
     "LOG_TO_FILE": "false",
     "CORS_ORIGINS": "http://localhost:3000,https://ai.funk-and.love,https://cloud.funk-and.love",
     "ALLOWED_REDIRECT_URIS": "http://localhost:3000,https://funk-and.love,https://cloud.funk-and.love,https://*.funk-and.love",
+    "HW26_BADGE_KEY": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
 })
 
 import pytest  # noqa: E402

@@ -16,6 +16,11 @@ SERVICES: list[dict] = [
         "hosts": ["ai.funk-and.love"],
     },
     {
+        "key": "plan",
+        "name": "LockPlan",
+        "hosts": ["plan.funk-and.love"],
+    },
+    {
         "key": "main",
         "name": "Funk & Love",
         "hosts": ["funk-and.love", "www.funk-and.love"],

@@ -71,6 +71,10 @@ class ChangePasswordBody(_Body):
     new_password: str | None = None
 
 
+class BadgeClaimBody(_Body):
+    code: str | None = None
+
+
 class UserStatusBody(_Body):
     is_active: bool | None = None
 
@@ -93,3 +97,14 @@ class WhitelistBody(_Body):
 class WhitelistUpdateBody(_Body):
     name: str | None = None
     note: str | None = None
+
+
+class RedirectRuleBody(_Body):
+    pattern: str | None = None
+    note: str | None = None
+    enabled: bool | None = None
+
+
+class RedirectRuleUpdateBody(_Body):
+    note: str | None = None
+    enabled: bool | None = None

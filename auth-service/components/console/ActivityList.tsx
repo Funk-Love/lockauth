@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Award,
   Ban,
   KeyRound,
   ListMinus,
@@ -13,6 +14,8 @@ import {
   Smartphone,
   SquareArrowOutUpRight,
   TabletSmartphone,
+  ToggleLeft,
+  ToggleRight,
   Undo2,
   UserCheck,
   UserPlus,
@@ -33,6 +36,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   update_profile: PenLine,
   sso_authorize: SquareArrowOutUpRight,
   service_access: Zap,
+  claim_badge: Award,
   'admin.enable_user': UserCheck,
   'admin.disable_user': UserX,
   'admin.grant_admin': Shield,
@@ -42,7 +46,16 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   'admin.whitelist_add': ListPlus,
   'admin.whitelist_update': PenLine,
   'admin.whitelist_remove': ListMinus,
+  'admin.badge_revoke': Undo2,
+  'admin.badge_restore': Award,
+  'admin.redirect_add': ListPlus,
+  'admin.redirect_update': PenLine,
+  'admin.redirect_enable': ToggleRight,
+  'admin.redirect_disable': ToggleLeft,
+  'admin.redirect_remove': ListMinus,
 };
+
+const SERVICE_TONE: Record<string, 'warn' | 'brass' | 'lilac'> = { ai: 'warn', cloud: 'brass', plan: 'lilac' };
 
 function DeviceIcon({ kind, className }: { kind: string; className?: string }) {
   if (kind === 'mobile') return <Smartphone className={className} />;
@@ -57,6 +70,7 @@ function subject(log: AuthLog): string | null {
   const target = d.target as { name?: string; email?: string } | undefined;
   if (target) return target.name || target.email || null;
   if (typeof d.email === 'string') return d.email;
+  if (typeof d.pattern === 'string') return d.pattern;
   if (d.avatar === 'updated') return '更换头像';
   if (d.avatar === 'removed') return '移除头像';
   const name = d.name as { from?: string; to?: string } | undefined;
@@ -107,7 +121,7 @@ export function ActivityList({
                   {actionLabel(log.action, log.success)}
                 </span>
                 {what && <span className="max-w-[16rem] truncate text-[13px] text-fg-faint">{what}</span>}
-                {service && <Badge tone={log.service === 'ai' ? 'warn' : log.service === 'cloud' ? 'brass' : 'neutral'}>{service}</Badge>}
+                {service && <Badge tone={SERVICE_TONE[log.service ?? ''] ?? 'neutral'}>{service}</Badge>}
                 {!log.success && log.error_message && <span className="text-[12.5px] text-fg-faint">· {log.error_message}</span>}
               </div>
               {!compact && (

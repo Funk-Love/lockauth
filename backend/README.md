@@ -1,6 +1,6 @@
 # LockAuth 后端
 
-Funk & Love 的账号与单点登录（SSO）服务：成员自己注册、登录、管理账号，管理员在后台管理成员；接入的服务（目前有 LockCloud、LockAI）通过它认证并拿到 JWT。FastAPI + SQLAlchemy + SQLite。
+Funk & Love 的账号与单点登录（SSO）服务：成员自己注册、登录、管理账号，管理员在后台管理成员；接入的服务（目前有 LockCloud、LockAI、LockPlan）通过它认证并拿到 JWT。FastAPI + SQLAlchemy + SQLite。
 
 2.0 从 Flask 迁过来，**接口路径、返回格式、JWT 格式和密钥都和旧版一致**，其他服务不用改。
 
@@ -19,7 +19,7 @@ python app.py                     # http://127.0.0.1:5000，/docs 是接口文�
 
 没有 `DATABASE_URL` 时用 `instance/auth.db`。启动时会自动建表、补列（见下文"数据库"）。
 
-测试：在 `lockauth` 环境里跑 `pytest`（60 个用例，内存数据库，不发邮件，不连 OSS）。
+测试：在 `lockauth` 环境里跑 `pytest`（94 个用例，内存数据库，不发邮件，不连 OSS）。
 
 ## 目录
 
@@ -29,7 +29,7 @@ python app.py                     # http://127.0.0.1:5000，/docs 是接口文�
 | `asgi.py` / `wsgi.py` | gunicorn 入口；`wsgi:application` 是给线上旧启动命令留的别名 |
 | `config.py` | 读环境变量 |
 | `database.py` | 引擎、会话、启动时迁移 |
-| `models.py` | `User`、`VerificationCode`、`EmailWhitelist`、`EmailBlacklist`、`AuthLog` |
+| `models.py` | `User`、`VerificationCode`、`EmailWhitelist`、`EmailBlacklist`、`RedirectRule`、`AuthLog`、`UserBadge` |
 | `security.py` | bcrypt、签发 / 校验 JWT |
 | `deps.py` | 取客户端 IP、当前用户、管理员 |
 | `ratelimit.py` | 进程内限流（所以固定 1 个 worker） |
@@ -60,6 +60,7 @@ python app.py                     # http://127.0.0.1:5000，/docs 是接口文�
 | GET | `/whitelist-emails` | 白名单邮箱（**2.0 起需要管理员**） |
 | GET | `/avatar/by-email`、`/avatar/{id}`、`/me/avatar`；POST `/avatars` | 查头像地址（公开地址，不签名） |
 | GET | `/service/avatars` | 其他服务的后端批量查头像：全部用户的 `id`、`email`、`avatar_url`。带 `X-Service-Key`，不要用户 Token |
+| GET | `/service/users` | 其他服务的后端拉成员名单：`id`、`name`、`email`、`is_active`、`is_admin`、`avatar_url`。带 `X-Service-Key`，每个密钥每分钟 30 次 |
 
 **个人中心**（`/api/auth/me`，都是 ★）
 
@@ -83,6 +84,7 @@ python app.py                     # http://127.0.0.1:5000，/docs 是接口文�
 | PUT | `/users/{id}/role` ★ | 设 / 撤管理员（不能改自己） |
 | GET POST | `/whitelist`；PUT DELETE `/whitelist/{id}` | 校友白名单 |
 | GET POST | `/blacklist`；DELETE `/blacklist/{email}` | 黑名单 |
+| GET POST | `/redirects`；PUT DELETE `/redirects/{id}` ★ | 回跳地址：GET 返回 `builtin`（`.env` 里的，只读）和 `rules`（后台加的）；PUT 改 `enabled` / `note` |
 | GET | `/logs` ★ | 操作日志，`action`（`admin` 表示全部管理操作）、`result`（`success` / `failed`）、`search`、`user_id` |
 
 ## JWT
@@ -95,7 +97,7 @@ python app.py                     # http://127.0.0.1:5000，/docs 是接口文�
 
 启动时 `database.migrate()` 做这几件事，都可以重复执行：
 
-- 缺表就建；
+- 缺表就建（`redirect_rules` 是这样建出来的，上线不用手动迁移）；
 - `users.password_changed_at`、`auth_logs.service`、`auth_logs.detail` 没有就加（可空列，旧版代码不受影响）；
 - 删 180 天前的 `auth_logs`（`AUDIT_RETENTION_DAYS`）和 30 天前的验证码。
 
@@ -110,7 +112,7 @@ python app.py                     # http://127.0.0.1:5000，/docs 是接口文�
 | `JWT_SECRET_KEY` | 和 LockCloud / LockAI 共用，**不能改** |
 | `MAIL_*` | SMTP；`MAIL_SUPPRESS_SEND=true` 时不发信，把验证码写进日志 |
 | `CORS_ORIGINS` | 逗号分隔 |
-| `ALLOWED_REDIRECT_URIS` | 可以跳回的地址，支持 `https://*.funk-and.love`（`*` 只匹配一级子域名） |
+| `ALLOWED_REDIRECT_URIS` | 内置的回跳地址，始终生效，支持 `https://*.funk-and.love`（`*` 只匹配一级子域名）和端口范围 `http://localhost:3000-3010`。临时的地址（本机开发等）在管理后台加，随时开关，不用改这里 |
 | `SSO_FRONTEND_URL` | 登录页地址 |
 | `SERVICE_KEYS` | 调 `/service/*` 的服务密钥，`lockcloud:<密钥>,lockai:<密钥>` |
 | `OSS_*`、`PUBLIC_FILES_URL` | 头像存储：阿里云 OSS 的 `lock-publicfiles` 桶，`avatars/` 公开可读 |

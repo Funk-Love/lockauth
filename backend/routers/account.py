@@ -6,16 +6,17 @@ from datetime import datetime, timedelta
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
 from deps import RequestMeta, active_user, current_user, request_meta
 from errors import ApiError, ErrorCode, invalid
-from models import AuthLog, User
+from models import AuthLog, User, UserBadge
 from ratelimit import enforce, limiter
-from schemas import AvatarConfirmBody, AvatarUploadBody, ChangePasswordBody, UpdateProfileBody
+from schemas import AvatarConfirmBody, AvatarUploadBody, BadgeClaimBody, ChangePasswordBody, UpdateProfileBody
 from security import check_password, create_token, hash_password
-from services import audit, avatar
+from services import audit, avatar, badges
 from validation import check_password as check_password_rules, clean_name, is_zju, require
 
 router = APIRouter(prefix="/api/auth/me", tags=["account"])
@@ -131,6 +132,61 @@ def activity(limit: int = Query(default=30, ge=1, le=100), user: User = Depends(
             "is_alumni": not is_zju(user.email),
         },
     }
+
+
+# 纪念徽章：一人一枚，领取码只能用一次，收回的不再显示
+
+def _serial(db: Session, entry: UserBadge) -> int:
+    """第几位领到这枚徽章（不算被收回的）。"""
+    return db.query(sa.func.count(UserBadge.id)).filter(
+        UserBadge.badge == entry.badge, UserBadge.revoked_at.is_(None), UserBadge.id <= entry.id).scalar() or 1
+
+
+@router.get("/badges")
+def my_badges(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    entries = (
+        db.query(UserBadge).filter(UserBadge.user_id == user.id, UserBadge.revoked_at.is_(None))
+        .order_by(UserBadge.claimed_at.desc()).all()
+    )
+    return {"success": True, "badges": [badges.public(e, _serial(db, e)) for e in entries]}
+
+
+@router.post("/badges/claim")
+def claim_badge(body: BadgeClaimBody, user: User = Depends(active_user), db: Session = Depends(get_db),
+                meta: RequestMeta = Depends(request_meta)):
+    enforce(f"badge-claim:{user.id}", 10, 600, "尝试次数过多，请稍后再试")
+    if not badges.hw26_available():
+        raise ApiError(ErrorCode.NOT_FOUND, "徽章暂未开放领取", 404)
+    claim = badges.parse(require(body.code, "code"))
+    if not claim:
+        audit.record(db, "claim_badge", meta, user=user, success=False,
+                     error_code=ErrorCode.VALIDATION_ERROR, error_message="领取码无效")
+        raise invalid("这个领取码对不上", "code")
+
+    mine = db.query(UserBadge).filter_by(user_id=user.id, badge=claim.badge).first()
+    if mine and mine.revoked_at:
+        raise ApiError(ErrorCode.PERMISSION_DENIED, "这枚徽章已被收回", 403)
+    if mine:
+        return {"success": True, "new": False, "message": "这枚徽章已经是你的了",
+                "badge": badges.public(mine, _serial(db, mine))}
+    if db.query(UserBadge.id).filter_by(badge=claim.badge, ref=claim.ref).first():
+        raise invalid("这个领取码已经被领过了", "code")
+
+    entry = UserBadge(user_id=user.id, badge=claim.badge, ref=claim.ref, earned_at=claim.earned_at,
+                      claimed_at=datetime.utcnow())
+    db.add(entry)
+    try:
+        db.commit()
+    except IntegrityError:
+        # 同一时刻有人用同一个码，或本人连点了两下
+        db.rollback()
+        mine = db.query(UserBadge).filter_by(user_id=user.id, badge=claim.badge).first()
+        if mine and not mine.revoked_at:
+            return {"success": True, "new": False, "message": "这枚徽章已经是你的了",
+                    "badge": badges.public(mine, _serial(db, mine))}
+        raise invalid("这个领取码已经被领过了", "code")
+    audit.record(db, "claim_badge", meta, user=user, detail={"badge": claim.badge})
+    return {"success": True, "new": True, "message": "徽章已收下", "badge": badges.public(entry, _serial(db, entry))}
 
 
 def _public_log(entry: AuthLog) -> dict:

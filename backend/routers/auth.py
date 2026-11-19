@@ -39,7 +39,7 @@ from security import (
 )
 from services import audit, avatar, codes, mailer
 from services.catalog import service_for_url
-from services.redirects import build_redirect_url, is_allowed_redirect_uri
+from services.redirects import allowed_rules, build_redirect_url, is_allowed_redirect_uri
 from validation import (
     check_email_allowed,
     check_email_format,
@@ -61,12 +61,12 @@ def _blacklisted(db: Session, email: str) -> bool:
     return db.query(EmailBlacklist).filter_by(email=email).first() is not None
 
 
-def _redirect_for(redirect_uri: str | None, token: str, user: User) -> tuple[str | None, str | None, bool]:
+def _redirect_for(db: Session, redirect_uri: str | None, token: str, user: User) -> tuple[str | None, str | None, bool]:
     """(redirect_url, service, 是否给了但不合法)"""
     redirect_uri = (redirect_uri or "").strip()
     if not redirect_uri:
         return None, None, False
-    if not is_allowed_redirect_uri(redirect_uri):
+    if not is_allowed_redirect_uri(redirect_uri, allowed_rules(db)):
         return None, None, True
     return build_redirect_url(redirect_uri, token, user), service_for_url(redirect_uri), False
 
@@ -155,7 +155,7 @@ def register(body: RegisterBody, db: Session = Depends(get_db), meta: RequestMet
 
     data: dict = {"success": True, "message": "注册成功", "user": user.to_dict()}
     token = create_token(user)
-    redirect_url, service, rejected = _redirect_for(body.redirect_uri, token, user)
+    redirect_url, service, rejected = _redirect_for(db, body.redirect_uri, token, user)
     if redirect_url:
         data["redirect_url"] = redirect_url
     audit.record(db, "register", meta, user=user, service=service,
@@ -196,7 +196,7 @@ def login(body: LoginBody, db: Session = Depends(get_db), meta: RequestMeta = De
     db.commit()
     token = create_token(user)
     data: dict = {"success": True, "message": "登录成功", "token": token, "user": user.to_dict()}
-    redirect_url, service, rejected = _redirect_for(body.redirect_uri, token, user)
+    redirect_url, service, rejected = _redirect_for(db, body.redirect_uri, token, user)
     if redirect_url:
         data["redirect_url"] = redirect_url
     audit.record(db, "login", meta, user=user, service=service,
@@ -349,6 +349,20 @@ def service_avatars(style: str = Query(default="avatarmd"), db: Session = Depend
     ]}
 
 
+@router.get("/service/users")
+def service_users(style: str = Query(default="avatarmd"), db: Session = Depends(get_db),
+                  service: str = Depends(service_caller)):
+    """给其他服务的后端：全部成员名单（LockPlan 用来列成员、判断谁还在队里）。"""
+    enforce(f"service-users:{service}", 30, 60)
+    users = db.query(User.id, User.name, User.email, User.is_active, User.is_admin, User.avatar_key) \
+        .order_by(User.id).all()
+    return {"success": True, "users": [
+        {"id": uid, "name": name, "email": email.lower(), "is_active": bool(active), "is_admin": bool(admin),
+         "avatar_url": avatar.url(key, style)}
+        for uid, name, email, active, admin, key in users
+    ]}
+
+
 # ---------------------------------------------------------------- 新：已登录时一键授权跳转
 
 @router.post("/sso/authorize")
@@ -358,7 +372,7 @@ def sso_authorize(body: AuthorizeBody, payload: dict = Depends(token_payload), d
     redirect_uri = (body.redirect_uri or "").strip()
     if not redirect_uri:
         raise invalid("请提供 redirect_uri", "redirect_uri")
-    if not is_allowed_redirect_uri(redirect_uri):
+    if not is_allowed_redirect_uri(redirect_uri, allowed_rules(db)):
         raise invalid("不允许跳转到这个地址", "redirect_uri")
     user = _eligible_user(db, payload)
     user.last_login = datetime.utcnow()

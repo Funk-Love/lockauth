@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 const SERVICE_BY_HOST: Record<string, string> = {
   'cloud.funk-and.love': 'LockCloud',
   'ai.funk-and.love': 'LockAI',
+  'plan.funk-and.love': 'LockPlan',
   'funk-and.love': 'Funk & Love 主页',
   'www.funk-and.love': 'Funk & Love 主页',
 };

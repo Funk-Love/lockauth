@@ -42,9 +42,10 @@ export function RegisterForm() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // 没发码时验证码框还收着，提示放在邮箱下面，紧挨"发送验证码"按钮
     const found: Errors = {
-      email: emailError(email),
-      code: !sent ? '请先发送验证码' : isCode(code) ? null : '请输入 6 位验证码',
+      email: emailError(email) ?? (sent ? null : '请先发送验证码'),
+      code: sent && !isCode(code) ? '请输入 6 位验证码' : null,
       name: nameError(name),
       password: passwordError(password),
     };
@@ -97,7 +98,10 @@ export function RegisterForm() {
           email={email}
           onEmail={setEmail}
           sent={sent}
-          onSent={() => setSent(true)}
+          onSent={() => {
+            setSent(true);
+            clear('email');
+          }}
           error={errors.email}
           onClearError={() => clear('email')}
           autoFocus
