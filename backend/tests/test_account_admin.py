@@ -42,7 +42,7 @@ def test_update_profile(client, db):
     user = make_user(db)
     r = client.patch("/api/auth/me", json={"name": "  新名字 "}, headers=auth_header(user))
     assert r.status_code == 200
-    assert r.json()["user"]["name"] == "新名字" and r.json()["token"]
+    assert r.json()["user"]["name"] == "新名字"
     assert client.patch("/api/auth/me", json={"name": "a"}, headers=auth_header(user)).status_code == 400
 
 
@@ -53,8 +53,9 @@ def test_change_password_logs_out_other_sessions(client, db):
     bad = client.post("/api/auth/me/password", json={"current_password": "nope-nope", "new_password": "whatever1"},
                       headers=old)
     assert bad.status_code == 400 and bad.json()["error"]["details"]["field"] == "current_password"
+    console = client.post("/api/auth/login", json={"email": user.email, "password": PASSWORD}).json()["token"]
     r = client.post("/api/auth/me/password", json={"current_password": PASSWORD, "new_password": "fresh-pass-1"},
-                    headers=old)
+                    headers={"Authorization": f"Bearer {console}"})
     assert r.status_code == 200
     new = {"Authorization": f"Bearer {r.json()['token']}"}
     assert client.get("/api/auth/me", headers=new).status_code == 200
@@ -255,6 +256,54 @@ def test_avatar(client, db, monkeypatch):
 
     res = client.delete("/api/auth/me/avatar", headers=h).json()
     assert res["user"]["avatar_url"] is None and second["key"] in bucket.deleted
+
+
+def test_admin_edits_member_profile(client, db, monkeypatch):
+    admin = make_user(db, email="admin@zju.edu.cn", name="管理员", admin=True)
+    member = make_user(db)
+    other = make_user(db, email="other@zju.edu.cn", name="小钥")
+    bucket = FakeBucket()
+    monkeypatch.setattr(avatar, "_oss", lambda signer=False: bucket)
+    h, mh = auth_header(admin), auth_header(member)
+    base = f"/api/admin/users/{member.id}"
+
+    # 只有管理员能改，改别人
+    assert client.patch(base, json={"name": "新名字"}, headers=mh).status_code == 403
+    assert client.post(f"{base}/avatar/upload-url", json={"content_type": "image/png"}, headers=mh).status_code == 403
+    assert client.patch("/api/admin/users/9999", json={"name": "新名字"}, headers=h).status_code == 404
+
+    # 名字：规则和本人改的一样
+    assert client.patch(base, json={"name": "一"}, headers=h).status_code == 400
+    res = client.patch(base, json={"name": "  新名字 "}, headers=h).json()
+    assert res["user"]["name"] == "新名字"
+    db.refresh(member)
+    assert member.name == "新名字"
+
+    # 头像：签名地址放在成员自己的目录下
+    assert client.post(f"{base}/avatar/upload-url", json={"content_type": "image/svg+xml"}, headers=h).status_code == 400
+    ticket = client.post(f"{base}/avatar/upload-url", json={"content_type": "image/png", "size": 1000}, headers=h).json()
+    assert ticket["key"].startswith(f"avatars/{member.id}/")
+    assert client.post(f"{base}/avatar", json={"key": ticket["key"]}, headers=h).status_code == 400   # 还没传
+    assert client.post(f"{base}/avatar", json={"key": f"avatars/{other.id}/x.png"}, headers=h).status_code == 400
+    bucket.objects[ticket["key"]] = (1000, "image/png")
+    res = client.post(f"{base}/avatar", json={"key": ticket["key"]}, headers=h).json()
+    assert res["user"]["avatar_url"] and res["user"]["id"] == member.id
+    db.refresh(member)
+    assert member.avatar_key == ticket["key"]
+    # 换一张：旧的删掉
+    second = client.post(f"{base}/avatar/upload-url", json={"content_type": "image/jpeg"}, headers=h).json()
+    bucket.objects[second["key"]] = (2000, "image/jpeg")
+    client.post(f"{base}/avatar", json={"key": second["key"]}, headers=h)
+    assert bucket.deleted == [ticket["key"]]
+    # 移除
+    res = client.delete(f"{base}/avatar", headers=h).json()
+    assert res["user"]["avatar_url"] is None and second["key"] in bucket.deleted
+
+    # 审计：记在管理员名下，带上被改的人
+    logs = db.query(AuthLog).filter_by(action="admin.update_profile").order_by(AuthLog.id).all()
+    assert len(logs) == 4 and all(log.user_id == admin.id for log in logs)
+    assert '"新名字"' in logs[0].detail and f'"id": {member.id}' in logs[0].detail
+    assert '"updated"' in logs[1].detail and '"removed"' in logs[3].detail
 
 
 def test_service_avatars(client, db, monkeypatch):

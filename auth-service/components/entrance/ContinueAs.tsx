@@ -10,7 +10,6 @@ import { explain } from '@/lib/errors';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/bits';
 import { PanelHeading, useStage } from './EntranceShell';
-import { useFinish } from './useFinish';
 
 const AUTO_DELAY = 2200;
 
@@ -18,12 +17,12 @@ const AUTO_DELAY = 2200;
 export function ContinueAs({ user, onSwitch }: { user: User; onSwitch: () => void }) {
   const router = useRouter();
   const { logout } = useAuth();
-  const { redirectUri, next, service } = useEntryParams();
+  const { redirectUri, continueUrl, mode, next, service } = useEntryParams();
   const stage = useStage();
-  const finish = useFinish();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [auto, setAuto] = useState(!!redirectUri);
+  // 从别的服务过来就自动继续；接入方要求选账号（prompt=select_account）时等用户点
+  const [auto, setAuto] = useState(!!(redirectUri || continueUrl) && mode !== 'choose');
   const [avatar, setAvatar] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -37,6 +36,12 @@ export function ContinueAs({ user, onSwitch }: { user: User; onSwitch: () => voi
     started.current = true;
     setAuto(false);
     setError(null);
+    if (continueUrl) {
+      // 已经有会话 cookie：回授权接口，直接拿授权码
+      stage.succeed();
+      window.location.assign(continueUrl);
+      return;
+    }
     if (!redirectUri) {
       router.push(next || '/dashboard');
       return;
@@ -45,14 +50,15 @@ export function ContinueAs({ user, onSwitch }: { user: User; onSwitch: () => voi
     stage.setStatus('working');
     try {
       const res = await api.authorize(redirectUri);
-      finish(res.token, user, { redirectUrl: res.redirect_url });
+      stage.succeed();
+      setTimeout(() => window.location.assign(res.redirect_url), 300);
     } catch (err) {
       started.current = false;
       setBusy(false);
       stage.fail();
       setError(explain(err).message);
     }
-  }, [redirectUri, next, router, stage, finish, user]);
+  }, [redirectUri, continueUrl, next, router, stage]);
 
   useEffect(() => {
     if (!auto) return;
@@ -98,9 +104,9 @@ export function ContinueAs({ user, onSwitch }: { user: User; onSwitch: () => voi
         )}
         <button
           className="transition-colors hover:text-fg"
-          onClick={() => {
+          onClick={async () => {
             setAuto(false);
-            logout();
+            await logout();
             stage.setProgress(0);
             onSwitch();
           }}

@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Ban, Undo2 } from 'lucide-react';
 import { api, type BlacklistEntry, type Pagination } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { explain } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
+import { useLoader } from '@/lib/hooks';
 import { emailError, normalizeEmail } from '@/lib/validate';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '@/components/console/ConsoleShell';
@@ -19,27 +20,24 @@ export default function BlacklistPage() {
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<BlacklistEntry[] | null>(null);
   const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<BlacklistEntry | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.admin.blacklist({ page, per_page: 20 });
-      setItems(res.blacklist);
-      setPagination(res.pagination);
-    } catch (err) {
-      toast.error(explain(err).message);
-      setItems((x) => x ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }, [page]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const fetchPage = useCallback(
+    () =>
+      api.admin.blacklist({ page, per_page: 20 }).then(
+        (res) => {
+          setItems(res.blacklist);
+          setPagination(res.pagination);
+        },
+        (err) => {
+          toast.error(explain(err).message);
+          setItems((x) => x ?? []);
+        },
+      ),
+    [page],
+  );
+  const { loading, reload: load } = useLoader(String(page), fetchPage);
 
   return (
     <div>
@@ -115,12 +113,16 @@ function AddDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => v
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    setEmail('');
-    setReason('');
-    setError(null);
-  }, [open]);
+  // 每次打开时清空表单（渲染期按 open 的变化调整 state，不走 effect）
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setEmail('');
+      setReason('');
+      setError(null);
+    }
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

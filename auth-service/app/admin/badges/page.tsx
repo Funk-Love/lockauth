@@ -1,43 +1,53 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Award, Undo2 } from 'lucide-react';
 import { api, type BadgeHolder } from '@/lib/api';
-import { engraveTime } from '@/lib/badges';
+import { BADGES, engraveTime, type BadgeId } from '@/lib/badges';
 import { explain } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
+import { useLoader } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '@/components/console/ConsoleShell';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
-import { Avatar, Badge, Empty } from '@/components/ui/bits';
+import { Avatar, Badge, Empty, Segmented } from '@/components/ui/bits';
 import { toast } from '@/components/ui/Toast';
 
 export default function AdminBadgesPage() {
+  const [badge, setBadge] = useState<BadgeId>(BADGES[0].value);
+  const current = useRef<BadgeId>(badge);
   const [holders, setHolders] = useState<BadgeHolder[] | null>(null);
   const [available, setAvailable] = useState(true);
   const [title, setTitle] = useState('');
-  const [loading, setLoading] = useState(false);
   const [revoking, setRevoking] = useState<BadgeHolder | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.admin.badges();
-      setHolders(res.holders);
-      setAvailable(res.available);
-      setTitle(`${res.badge.name} · ${res.badge.title}`);
-    } catch (err) {
-      toast.error(explain(err).message);
-      setHolders((x) => x ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchAll = useCallback(
+    () =>
+      api.admin.badges(badge).then(
+        (res) => {
+          if (badge !== current.current) return; // 切得快时，晚到的那份名单不要
+          setHolders(res.holders);
+          setAvailable(res.available);
+          setTitle(`${res.badge.name} · ${res.badge.title}`);
+        },
+        (err) => {
+          if (badge !== current.current) return;
+          toast.error(explain(err).message);
+          setHolders((x) => x ?? []);
+        },
+      ),
+    [badge],
+  );
+  const { loading, reload: load } = useLoader(badge, fetchAll);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const pick = (value: BadgeId) => {
+    if (value === badge) return;
+    current.current = value;
+    setBadge(value);
+    setHolders(null);
+    setAvailable(true);
+  };
 
   const toggle = async (holder: BadgeHolder, revoked: boolean) => {
     try {
@@ -57,8 +67,10 @@ export default function AdminBadgesPage() {
         eyebrow={title || '纪念徽章'}
         title="纪念徽章"
         description={holders ? `${kept} 人持有。` : undefined}
-        actions={!available ? <Badge tone="warn">未配置 HW26_BADGE_KEY，暂停领取</Badge> : undefined}
+        actions={!available ? <Badge tone="warn">未配置 {BADGES.find((b) => b.value === badge)?.env}，暂停领取</Badge> : undefined}
       />
+
+      <Segmented value={badge} onChange={pick} options={[...BADGES]} className="mb-4 animate-rise" />
 
       <div className={cn('card overflow-hidden transition-opacity animate-rise', loading && holders && 'opacity-60')}>
         {holders === null ? (

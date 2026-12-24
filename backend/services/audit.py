@@ -19,6 +19,8 @@ logger = logging.getLogger("lockauth.audit")
 USER_ACTIONS = (
     "login", "register", "reset_password", "change_password",
     "update_profile", "sso_authorize", "service_access", "claim_badge",
+    "logout", "revoke_session", "token_reuse",
+    "assistant_connect", "assistant_deny", "assistant_disconnect",
 )
 
 

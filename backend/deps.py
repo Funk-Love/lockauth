@@ -13,6 +13,8 @@ from database import get_db
 from errors import ApiError, ErrorCode
 from models import EmailBlacklist, User
 from security import TokenExpired, TokenInvalid, decode_token, issued_before_password_change
+from services import sessions
+from services.catalog import CLIENTS, CONSOLE_AUDIENCE
 
 _TRUSTED_PROXIES = {"127.0.0.1", "::1", "localhost"}
 
@@ -65,17 +67,39 @@ def token_payload(request: Request) -> dict:
         raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "Token 无效或已过期", 401)
 
 
-def current_user(payload: dict = Depends(token_payload), db: Session = Depends(get_db)) -> User:
+def _token_user(payload: dict, db: Session) -> User:
     user = db.get(User, payload["user_id"])
     if not user:
         raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "用户不存在", 401)
     if issued_before_password_change(payload, user):
         raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "密码已修改，请重新登录", 401)
+    # 新令牌挂在某台设备的登录上：那台设备退出了，令牌在这里立即失效
+    if payload.get("sid") and not sessions.is_active(db, payload["sid"]):
+        raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "登录已失效，请重新登录", 401)
     return user
 
 
-def active_user(user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
+def require_console(payload: dict) -> None:
+    """改账号、管理后台只收 LockAuth 控制台自己的令牌：发给其他服务的令牌被偷了也改不了账号。"""
+    if not payload.get("legacy") and payload.get("aud") != CONSOLE_AUDIENCE:
+        raise ApiError(ErrorCode.PERMISSION_DENIED, "这个令牌不能用于账号管理", 403)
+
+
+def current_user(payload: dict = Depends(token_payload), db: Session = Depends(get_db)) -> User:
+    """只读的个人信息（资料、头像、记录）：自家服务的令牌都可以。
+
+    AI 助手的令牌不行：用户只同意了它访问某个服务，没同意它读 LockAuth 里的资料和登录记录。
+    """
+    if not payload.get("legacy") and payload.get("aud") != CONSOLE_AUDIENCE \
+            and payload.get("client_id") not in CLIENTS:
+        raise ApiError(ErrorCode.PERMISSION_DENIED, "这个令牌不能访问 LockAuth", 403)
+    return _token_user(payload, db)
+
+
+def active_user(payload: dict = Depends(token_payload), db: Session = Depends(get_db)) -> User:
     """需要账号仍可用的操作（改资料、改密码等）。"""
+    require_console(payload)
+    user = _token_user(payload, db)
     if not user.is_active:
         raise ApiError(ErrorCode.AUTH_ACCOUNT_DISABLED, "账号已被禁用", 403)
     if db.query(EmailBlacklist).filter_by(email=user.email).first():
@@ -84,8 +108,9 @@ def active_user(user: User = Depends(current_user), db: Session = Depends(get_db
 
 
 def admin_user(payload: dict = Depends(token_payload), db: Session = Depends(get_db)) -> User:
+    require_console(payload)
     user = db.get(User, payload["user_id"])
-    if not user or issued_before_password_change(payload, user):
+    if not user or issued_before_password_change(payload, user) or             (payload.get("sid") and not sessions.is_active(db, payload["sid"])):
         raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "Token 无效或已过期", 401)
     if not user.is_admin or not user.is_active:
         raise ApiError(ErrorCode.PERMISSION_DENIED, "权限不足，需要管理员权限", 403)

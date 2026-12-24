@@ -4,7 +4,8 @@ Funk & Love 的账号与单点登录（SSO）服务，线上地址 [auth.funk-an
 
 - 成员自己注册、登录、找回密码，在个人控制台里改名字、换头像、改密码、看登录记录。
 - 管理员在后台管理成员：停用、设管理员、校友白名单、黑名单、回跳地址、操作日志。
-- 其他服务通过它认证：用户在这里登录后带着 JWT 跳回来源服务，服务端用 `verify-token` 校验。
+- 其他服务通过它认证：标准的 OAuth 2.1 / OpenID Connect（授权码 + PKCE、RS256、JWKS、续期令牌、换令牌）。
+- 成员自己的 AI 助手（Claude、Codex、Cursor 等）经它授权访问各服务的 MCP：成员在同意页点同意，在控制台里随时断开。
 
 LockAuth 只负责账号和认证，不是门户。各个服务的入口在官网。
 
@@ -43,12 +44,12 @@ npm run dev                     # http://localhost:3000
 
 ## 接入一个新服务
 
-1. `*.funk-and.love` 下的 https 地址已经内置放行。其他地址在管理后台的「回跳地址」里添加，可以随时开关（本机开发可加 `http://localhost:3000-3010`，用完关掉）。
-   服务名显示在登录页和登录记录里，要登记到 `backend/services/catalog.py` 和 `auth-service/lib/entry.ts`。
-2. 登录按钮跳到 `https://auth.funk-and.love/?redirect_uri=<回调地址>`。登录成功后会带着 `token` 跳回回调地址。
-3. 服务端拿 `token` 调 `POST /api/auth/verify-token`，返回用户的 id、邮箱、名字、是否管理员和头像。
+1. 在 `backend/services/catalog.py` 登记接入方（`client_id`、名字、域名、能换令牌给谁），`auth-service/lib/entry.ts` 加上显示名。
+2. 服务器 `backend/.env` 的 `SERVICE_KEYS` 加一把 `<client_id>:<随机串>`，作为它的 client secret，私下给对方。
+3. `*.funk-and.love` 下的 https 地址已经内置放行。其他地址在管理后台「回跳地址」里加，所有服务共用一个列表（本机开发可以加 `http://localhost:3000-3010`，用完关掉）。
+4. 对方用现成的 OIDC 客户端库接入，发现文档在 `https://auth.funk-and.love/.well-known/openid-configuration`。
 
-接口细节见 [`backend/README.md`](backend/README.md)。
+旧的 `?redirect_uri=` + `verify-token` 方式在过渡期还能用（现在只剩 LockGames），新服务不要再用。接口细节见 [`backend/README.md`](backend/README.md)。
 
 ## 作者
 

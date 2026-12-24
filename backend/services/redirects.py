@@ -2,7 +2,11 @@
 
 规则写法：`协议://主机[:端口|:起-止][/路径]`，例如
 `https://*.funk-and.love`、`http://localhost:3000-3010`、`https://x.example/app`。
-生效的规则 = .env 的 ALLOWED_REDIRECT_URIS（内置，只读）+ 管理后台里开着的规则（redirect_rules 表）。
+
+只有一个列表：.env 的 ALLOWED_REDIRECT_URIS（内置）+ 后台开着的全部规则，所有接入方共用，
+OAuth 授权码流程和旧版 ?redirect_uri= 登录都按它校验（本机调试开一个端口，各服务都能用）。
+不按接入方分开：授权码拿到手还要接入方的密钥和 PKCE 才换得到令牌，跳错了地方也换不出来。
+AI 助手（公开客户端）不走这个列表，只认它元数据里登记的回调地址（services/assistants.py）。
 """
 
 from __future__ import annotations
@@ -117,6 +121,19 @@ def is_allowed_redirect_uri(redirect_uri: str | None, allowed: list[str] | None 
         if rule and _matches(rule, target.scheme, host, port, target.path):
             return True
     return False
+
+
+def is_oauth_redirect(redirect_uri: str | None, rules: list[str]) -> bool:
+    """OAuth 的回调地址：在列表里，而且不带 query、fragment，前后没有空白。"""
+    if not redirect_uri or not isinstance(redirect_uri, str) or redirect_uri != redirect_uri.strip():
+        return False
+    try:
+        target = urlparse(redirect_uri)
+    except ValueError:
+        return False
+    if target.query or target.fragment:
+        return False
+    return is_allowed_redirect_uri(redirect_uri, rules)
 
 
 def allowed_rules(db) -> list[str]:

@@ -17,11 +17,15 @@ import { useFinish } from './useFinish';
 
 export function LoginForm() {
   const { status, user } = useAuth();
+  const { mode: entryMode } = useEntryParams();
   // 只在刚打开页面、核对完本地登录态的那一刻决定显示哪种；
   // 之后在本页登录成功时状态也会变成已登录，不能因此切到"继续"卡片
   const [mode, setMode] = useState<'pending' | 'continue' | 'form'>('pending');
 
-  if (mode === 'pending' && status !== 'loading') setMode(status === 'authenticated' ? 'continue' : 'form');
+  // 接入方要求重新输密码（prompt=login、max_age）时，已登录也直接给表单
+  if (mode === 'pending' && status !== 'loading') {
+    setMode(status === 'authenticated' && entryMode !== 'reauth' ? 'continue' : 'form');
+  }
 
   if (mode === 'pending') return <PageSpinner />;
   if (mode === 'continue' && user) return <ContinueAs user={user} onSwitch={() => setMode('form')} />;
@@ -29,7 +33,7 @@ export function LoginForm() {
 }
 
 function Credentials() {
-  const { redirectUri, next, email: presetEmail, service, link } = useEntryParams();
+  const { redirectUri, continueUrl, next, email: presetEmail, service, signedOut, link } = useEntryParams();
   const stage = useStage();
   const finish = useFinish();
   const [email, setEmail] = useState(presetEmail);
@@ -60,9 +64,9 @@ function Credentials() {
     setBusy(true);
     stage.setStatus('working');
     try {
-      const res = await api.login(normalizeEmail(email), password, redirectUri);
+      const res = await api.login(normalizeEmail(email), password, continueUrl ? null : redirectUri);
       setDone(res.user.name);
-      finish(res.token, res.user, { redirectUrl: res.redirect_url, next });
+      finish(res, { continueUrl, next });
     } catch (err) {
       const { message, field } = explain(err);
       stage.fail();
@@ -90,7 +94,7 @@ function Credentials() {
   return (
     <form onSubmit={submit} noValidate>
       <PanelHeading title="登录">
-        {service ? `登录以继续使用 ${service}。` : '使用你的 Funk & Love 账号登录。'}
+        {service ? `登录以继续使用 ${service}。` : signedOut ? '已退出登录。' : '使用你的 Funk & Love 账号登录。'}
       </PanelHeading>
 
       <div className="space-y-1">

@@ -24,10 +24,14 @@ npm run dev          # http://localhost:3000
 | `/reset-password` | 用验证码重置密码，完成后自动登录 |
 | `/dashboard` | 首页：问候、会员卡、最近活动；管理员多一个后台入口 |
 | `/dashboard/profile` | 改名字、换头像（浏览器直传到 OSS 的 `lock-publicfiles/avatars/`） |
-| `/dashboard/security` | 改密码（其他设备随即登出）、自己的登录与操作记录 |
+| `/dashboard/security` | 改密码（其他设备随即登出）、已登录的设备、已连接的 AI 助手、自己的登录与操作记录 |
+| `/consent` | AI 助手第一次访问某个服务时的同意页：哪个助手、来自哪个域名、访问哪个服务、授权后回到哪里 |
+| `/authorize` | 授权请求有问题（接入方不存在、回跳地址没登记）时停在这里，不跳回发起方 |
 | `/admin` | 概览：成员统计、每日活跃、每月注册、服务使用、最近的登录失败 |
-| `/admin/users` | 成员：搜索、筛选、停用 / 恢复、设 / 撤管理员、详情抽屉 |
+| `/admin/users` | 成员：搜索、筛选、停用 / 恢复、设 / 撤管理员、改名字和头像、详情抽屉 |
 | `/admin/whitelist`、`/admin/blacklist` | 校友白名单、黑名单 |
+| `/admin/redirects` | 回跳地址：一个列表，所有服务共用，可随时开关 |
+| `/admin/assistants` | AI 助手：自行注册的工具（名字自报）和内置清单（随版本发布），逐个开关，看连接数 |
 | `/admin/logs` | 操作日志 |
 
 入口页的 URL 参数：`redirect_uri`（和旧版一致，LockCloud / LockAI 都这样跳过来；`/register?redirect_uri=` 注册完也会跳回去）、`next`（站内跳转）、`email`（预填）。
@@ -43,8 +47,10 @@ components/
   console/             控制台外壳、会员卡、服务卡、时间线、图表
   ui/                  按钮、输入框、验证码框、对话框、提示条等
 lib/
-  api.ts               所有接口；Token 存在 localStorage 的 auth_token（和旧版同一个键）
-  auth.tsx             登录状态：启动时校验、到期前一天自动续期、多标签页同步
+  api.ts               所有接口；访问令牌只放在内存里，401 时自动凭会话换新、重试一次
+  auth.tsx             登录状态：靠后端的 httpOnly 会话 cookie；令牌过期前 5 分钟换新；多标签页同步（BroadcastChannel）；
+                       旧版存在 localStorage auth_token 里的令牌，第一次打开时换成会话后删掉
+  entry.ts             入口页参数：旧版 ?redirect_uri=、OAuth 的 ?continue=（登录完回授权接口拿授权码）
   errors.ts            后端错误码 → 给人看的话
   format.ts            时间、设备、IP 打码、操作名称
 ```

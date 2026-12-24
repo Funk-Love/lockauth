@@ -18,7 +18,7 @@ import { useFinish } from './useFinish';
 type Errors = Partial<Record<'email' | 'code' | 'name' | 'password' | 'form', string | null>>;
 
 export function RegisterForm() {
-  const { redirectUri, next, email: presetEmail, service, link } = useEntryParams();
+  const { redirectUri, continueUrl, next, email: presetEmail, service, link } = useEntryParams();
   const router = useRouter();
   const stage = useStage();
   const finish = useFinish();
@@ -62,9 +62,9 @@ export function RegisterForm() {
       await api.register({ email: cleanEmail, password, name: name.trim(), code });
       registered = true;
       // 注册完直接登录，省得再输一遍
-      const session = await api.login(cleanEmail, password, redirectUri);
+      const session = await api.login(cleanEmail, password, continueUrl ? null : redirectUri);
       setWelcome(session.user.name);
-      finish(session.token, session.user, { redirectUrl: session.redirect_url, next: nextPath() });
+      finish(session, { continueUrl, next: nextPath() });
     } catch (err) {
       if (registered) {
         // 账号已经建好了，只是自动登录没成功：去登录页，别让人再注册一遍

@@ -7,13 +7,19 @@ LockAuth 部署打包脚本
 
 用法：
     cd auth-service && npm run build   # 先构建前端
-    python deploy.py
+    python deploy.py          # 打包，传到 link-ai 的 ~/setup/lockauth/，以 link-ai 用户跑 deploy/linkai/release.sh
+    python deploy.py --pack   # 只打包（退回 Lock001 时按 DEPLOY.md 手动传）
+
+2026-12 起服务跑在工位机 link-ai 上（Lock001 只留 nginx 做公网入口，经隧道转过去）。
+link-ai 上第一次装（conda 环境、systemd、隧道、切换）不走这里，见 deploy/linkai/ 下的脚本和 DEPLOY.md。
 
 线上已经有数据库和 .env，所以后端包永远不带 instance/ 和 .env，
-解压覆盖时不会碰到线上数据。第一次在新机器部署时再手动放 .env。
+解压覆盖时不会碰到线上数据和签名密钥。
 """
 
+import argparse
 import json
+import subprocess
 import sys
 import zipfile
 from datetime import datetime
@@ -23,6 +29,13 @@ ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = ROOT / "auth-service"
 BACKEND_DIR = ROOT / "backend"
 DIST_DIR = ROOT / "dist"
+LINKAI_DIR = ROOT / "deploy" / "linkai"
+
+LINKAI = "link-ai"
+LINKAI_SETUP = "setup/lockauth"   # link-ai 用户家目录下；release.sh 从这里取包
+# 每次发布一起传过去的脚本和配置（统一成 LF 换行）
+LINKAI_FILES = ["env.sh", "release.sh", "setup.sh", "lock001-prep.sh", "cutover.sh",
+                "auth.funk-and.love.conf", "constraints.txt", "mail-switch.sh", "mail.env.example"]
 
 STANDALONE_DIR = FRONTEND_DIR / ".next" / "standalone"
 STATIC_DIR = FRONTEND_DIR / ".next" / "static"
@@ -56,6 +69,7 @@ BACKEND_FILES = [
 BACKEND_DIRS = [
     "routers",
     "services",
+    "scripts",
 ]
 
 # 排除模式
@@ -184,7 +198,38 @@ def build_backend_zip() -> Path:
     return out
 
 
+def linkai_files() -> list[Path]:
+    """deploy/linkai/ 下的脚本和配置，统一成 LF 换行再传（Windows 上编辑过会变成 CRLF，bash 会出错）。"""
+    out = DIST_DIR / "linkai"
+    out.mkdir(parents=True, exist_ok=True)
+    copies = []
+    for name in LINKAI_FILES:
+        q = out / name
+        q.write_bytes((LINKAI_DIR / name).read_bytes().replace(b"\r\n", b"\n"))
+        copies.append(q)
+    return copies
+
+
+def run(cmd: list[str]) -> None:
+    print("  $ " + " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+
+def push_linkai(zips: list[Path]) -> None:
+    """传到 link-ai 的 ~/setup/lockauth/，以 link-ai 用户跑 release.sh（不用 sudo；它写 .deployed，systemd 重启服务）。"""
+    run(["ssh", LINKAI, f"mkdir -p {LINKAI_SETUP}"])
+    print(f"[上传] -> {LINKAI}:~/{LINKAI_SETUP}/")
+    run(["scp", "-q", *map(str, zips), *map(str, linkai_files()), f"{LINKAI}:{LINKAI_SETUP}/"])
+    run(["ssh", LINKAI, f"bash -n {LINKAI_SETUP}/release.sh && bash {LINKAI_SETUP}/release.sh"])
+    for z in zips:
+        z.unlink()
+
+
 def main():
+    ap = argparse.ArgumentParser(description="LockAuth 打包发布")
+    ap.add_argument("--pack", action="store_true", help="只打包，不上传（退回 Lock001 时用，按 DEPLOY.md 手动传）")
+    args = ap.parse_args()
+
     print(f"LockAuth 部署打包 - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"项目根目录: {ROOT}")
     print()
@@ -199,7 +244,12 @@ def main():
     print("打包完成，产物位于 dist/ 目录:")
     print(f"  前端: {fe.name} ({format_size(fe.stat().st_size)})")
     print(f"  后端: {be.name} ({format_size(be.stat().st_size)})")
-    print("上线步骤见 DEPLOY.md；发布完删掉 dist/ 里的压缩包。")
+    if args.pack:
+        print("只打包：上线步骤见 DEPLOY.md；发布完删掉 dist/ 里的压缩包。")
+        return
+    print()
+    push_linkai([fe, be])
+    print("完成：https://auth.funk-and.love")
 
 
 if __name__ == "__main__":

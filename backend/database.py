@@ -73,6 +73,13 @@ _ADDED_COLUMNS = [
     ("users", "avatar_key", "ALTER TABLE users ADD COLUMN avatar_key VARCHAR(500)"),
     ("auth_logs", "service", "ALTER TABLE auth_logs ADD COLUMN service VARCHAR(50)"),
     ("auth_logs", "detail", "ALTER TABLE auth_logs ADD COLUMN detail TEXT"),
+    ("redirect_rules", "client_id", "ALTER TABLE redirect_rules ADD COLUMN client_id VARCHAR(50)"),
+    ("oauth_codes", "resource", "ALTER TABLE oauth_codes ADD COLUMN resource VARCHAR(300)"),
+    ("oauth_codes", "audience", "ALTER TABLE oauth_codes ADD COLUMN audience VARCHAR(50)"),
+    ("oauth_codes", "grant_id", "ALTER TABLE oauth_codes ADD COLUMN grant_id INTEGER"),
+    ("oauth_refresh_tokens", "resource", "ALTER TABLE oauth_refresh_tokens ADD COLUMN resource VARCHAR(300)"),
+    ("oauth_refresh_tokens", "audience", "ALTER TABLE oauth_refresh_tokens ADD COLUMN audience VARCHAR(50)"),
+    ("oauth_refresh_tokens", "grant_id", "ALTER TABLE oauth_refresh_tokens ADD COLUMN grant_id INTEGER"),
 ]
 
 
@@ -97,5 +104,11 @@ def migrate() -> None:
         pruned = conn.execute(sa.text("DELETE FROM auth_logs WHERE created_at < :cutoff"), {"cutoff": cutoff})
         if pruned.rowcount:
             logger.info("[DB] 清理了 %s 条过期登录记录", pruned.rowcount)
+        # 授权码 60 秒、续期令牌和会话最长 90 天；过期一周后清掉
+        week_ago = now - timedelta(days=7)
+        conn.execute(sa.text("DELETE FROM oauth_codes WHERE expires_at < :cutoff"), {"cutoff": week_ago})
+        conn.execute(sa.text("DELETE FROM oauth_refresh_tokens WHERE family_expires_at < :cutoff OR expires_at < :cutoff"),
+                     {"cutoff": week_ago})
+        conn.execute(sa.text("DELETE FROM sessions WHERE expires_at < :cutoff"), {"cutoff": week_ago})
         # 验证码只有 10 分钟有效，留 30 天足够排查问题
         conn.execute(sa.text("DELETE FROM verification_codes WHERE created_at < :cutoff"), {"cutoff": now - timedelta(days=30)})

@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { api, type Activity, type MemberBadge } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { badgeHref } from '@/lib/badges';
 import { greeting, relativeTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { ActivityList } from '@/components/console/ActivityList';
@@ -79,18 +80,20 @@ function Hallway() {
             {badges.length > 0 && (
               <div>
                 <SectionTitle>徽章</SectionTitle>
-                {badges.map((b) => (
-                  <Link key={b.badge} href="/dashboard/badges" className="card group flex items-center gap-3.5 p-3.5 transition-colors hover:border-line">
-                    <MedalArt className="w-12 shrink-0 transition-transform duration-500 ease-[var(--ease-out)] group-hover:rotate-[-8deg] group-hover:scale-105" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-serif-sc text-[15px] font-semibold text-fg">{b.title}</span>
-                      <span className="block text-[12.5px] text-fg-faint">
-                        {b.name}{b.serial ? ` · No.${String(b.serial).padStart(2, '0')}` : ''}
+                <div className="space-y-2.5">
+                  {badges.map((b) => (
+                    <Link key={b.badge} href={badgeHref(b.badge)} className="card group flex items-center gap-3.5 p-3.5 transition-colors hover:border-line">
+                      <MedalArt badge={b.badge} className="w-12 shrink-0 transition-transform duration-500 ease-[var(--ease-out)] group-hover:rotate-[-8deg] group-hover:scale-105" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-serif-sc text-[15px] font-semibold text-fg">{b.title}</span>
+                        <span className="block text-[12.5px] text-fg-faint">
+                          {b.name}{b.serial ? ` · No.${String(b.serial).padStart(2, '0')}` : ''}
+                        </span>
                       </span>
-                    </span>
-                    <ArrowRight className="size-4 text-fg-ghost transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
-                  </Link>
-                ))}
+                      <ArrowRight className="size-4 text-fg-ghost transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
+                    </Link>
+                  ))}
+                </div>
               </div>
             )}
             {user.is_admin && (

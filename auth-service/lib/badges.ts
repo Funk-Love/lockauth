@@ -6,6 +6,16 @@
  * 登录回来后 /dashboard/badges 再取出来领取。
  */
 
+/** 发过的徽章，新的在前；env 是后端核对领取码的钥匙 */
+export const BADGES = [
+  { value: 'christmas-2026', label: '圣诞 2026', env: 'XM26_BADGE_KEY' },
+  { value: 'halloween-2026', label: '万圣夜 2026', env: 'HW26_BADGE_KEY' },
+] as const;
+export type BadgeId = (typeof BADGES)[number]['value'];
+
+/** 徽章页里某一枚的地址 */
+export const badgeHref = (badge: string) => `/dashboard/badges?badge=${encodeURIComponent(badge)}`;
+
 const PENDING_KEY = 'lockauth:badge-claim';
 
 export function stashClaim(code: string) {

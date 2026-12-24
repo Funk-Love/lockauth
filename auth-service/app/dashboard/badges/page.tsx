@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Rotate3d } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Rotate3d, TicketCheck } from 'lucide-react';
 import { api, type MemberBadge } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { engraveTime, hasPendingClaim, takeClaim } from '@/lib/badges';
+import { badgeHref, engraveTime, hasPendingClaim, takeClaim } from '@/lib/badges';
 import { explain } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import { PageHeader, SectionTitle } from '@/components/console/ConsoleShell';
-import { MedalStage } from '@/components/badge/MedalStage';
+import { PageHeader } from '@/components/console/ConsoleShell';
+import { MedalArt, MedalStage } from '@/components/badge/MedalStage';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { inputClass } from '@/components/ui/Field';
@@ -18,14 +19,19 @@ import { toast } from '@/components/ui/Toast';
 
 type Claiming = { state: 'idle' } | { state: 'working' } | { state: 'error'; message: string };
 
-export default function BadgesPage() {
+/** 看哪一枚记在地址里（?badge=），首页点进来、刷新都停在那一枚 */
+const show = (badge: string) => window.history.replaceState(null, '', badgeHref(badge));
+
+function Badges() {
   const { user } = useAuth();
+  const wanted = useSearchParams().get('badge');
   const [badges, setBadges] = useState<MemberBadge[] | null>(null);
   // 带着领取码进来时一开始就是"领取中"
   const [claiming, setClaiming] = useState<Claiming>(() => (hasPendingClaim() ? { state: 'working' } : { state: 'idle' }));
   const [reveal, setReveal] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [code, setCode] = useState('');
+  const [entering, setEntering] = useState(false);
   const started = useRef(false);
 
   const load = useCallback(() => api.badges().then(
@@ -39,8 +45,11 @@ export default function BadgesPage() {
   const send = useCallback((value: string) => api.claimBadge(value).then(
     (res) => {
       setBadges((list) => [res.badge, ...(list ?? []).filter((b) => b.badge !== res.badge.badge)]);
+      show(res.badge.badge);
+      load(); // 从主站直接来领的，名单还没取过，已有的也要补上
       setClaiming({ state: 'idle' });
       setCode('');
+      setEntering(false);
       setFlipped(false);
       if (res.new) {
         setReveal((n) => n + 1);
@@ -71,7 +80,8 @@ export default function BadgesPage() {
     else load();
   }, [send, load]);
 
-  const badge = badges?.[0];
+  const badge = badges?.find((b) => b.badge === wanted) ?? badges?.[0];
+  const formOpen = entering || claiming.state === 'error';
   const form = (
     <form
       className="space-y-2"
@@ -86,7 +96,8 @@ export default function BadgesPage() {
           id="badge-code"
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          placeholder="HW26-XXXXX-XXXXX-XXXXX-XXXXX"
+          placeholder="XXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+          autoFocus={entering}
           autoComplete="off"
           spellCheck={false}
           className={cn(inputClass(claiming.state === 'error'), 'font-mono tracking-wide uppercase placeholder:normal-case')}
@@ -123,6 +134,7 @@ export default function BadgesPage() {
   }
 
   const inscription = {
+    badge: badge.badge,
     title: badge.title,
     name: badge.name,
     holder: user?.name ?? '',
@@ -134,13 +146,40 @@ export default function BadgesPage() {
     <div>
       <PageHeader eyebrow="纪念徽章" title={badge.name} />
       <section className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-14">
-        <MedalStage
-          inscription={inscription}
-          flipped={flipped}
-          onFlip={() => setFlipped((f) => !f)}
-          reveal={reveal}
-          className="mx-auto w-full max-w-[520px] animate-fade"
-        />
+        <div className="mx-auto w-full max-w-[520px] animate-fade">
+          <MedalStage inscription={inscription} flipped={flipped} onFlip={() => setFlipped((f) => !f)} reveal={reveal} />
+          {badges.length > 1 && (
+            <div className="flex justify-center gap-3" role="group" aria-label="切换徽章">
+              {badges.map((b) => (
+                <button
+                  key={b.badge}
+                  type="button"
+                  aria-label={b.name}
+                  aria-pressed={b === badge}
+                  onClick={() => {
+                    if (b === badge) return;
+                    setFlipped(false);
+                    show(b.badge);
+                  }}
+                  className="group flex flex-col items-center gap-2.5 rounded-[14px] p-2"
+                >
+                  <MedalArt
+                    badge={b.badge}
+                    className={cn(
+                      'w-14 transition duration-500 ease-[var(--ease-out)] group-hover:rotate-[-8deg]',
+                      b === badge ? 'scale-105' : 'opacity-45 group-hover:opacity-80',
+                    )}
+                  />
+                  {/* 当前这枚下面：两道并行短线 */}
+                  <span aria-hidden className={cn('flex flex-col gap-[3px] transition-opacity', b === badge ? 'opacity-100' : 'opacity-0')}>
+                    <span className="h-px w-5 bg-fg-soft" />
+                    <span className="h-px w-5 bg-accent" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="space-y-7 animate-rise [animation-delay:150ms]">
           <div className="space-y-3">
             <p className="text-[12px] tracking-[0.2em] text-fg-faint">{badge.name}</p>
@@ -165,17 +204,27 @@ export default function BadgesPage() {
               <dd className="mt-1 text-fg tabular">{formatDate(badge.claimed_at)}</dd>
             </div>
           </dl>
-          <Button variant="ghost" icon={<Rotate3d className="size-4" />} onClick={() => setFlipped((f) => !f)} className="-ml-3">
-            {flipped ? '看正面' : '看背面'}
-          </Button>
-          {claiming.state === 'error' && (
-            <div>
-              <SectionTitle>领取码</SectionTitle>
-              {form}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-1">
+            <Button variant="ghost" icon={<Rotate3d className="size-4" />} onClick={() => setFlipped((f) => !f)} className="-ml-3">
+              {flipped ? '看正面' : '看背面'}
+            </Button>
+            {!formOpen && (
+              <Button variant="ghost" icon={<TicketCheck className="size-4" />} onClick={() => setEntering(true)}>
+                输入领取码
+              </Button>
+            )}
+          </div>
+          {formOpen && form}
         </div>
       </section>
     </div>
+  );
+}
+
+export default function BadgesPage() {
+  return (
+    <Suspense>
+      <Badges />
+    </Suspense>
   );
 }

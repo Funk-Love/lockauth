@@ -17,7 +17,7 @@ import { useFinish } from './useFinish';
 type Errors = Partial<Record<'email' | 'code' | 'password' | 'form', string | null>>;
 
 export function ResetForm() {
-  const { redirectUri, next, email: presetEmail, link } = useEntryParams();
+  const { redirectUri, continueUrl, next, email: presetEmail, link } = useEntryParams();
   const stage = useStage();
   const finish = useFinish();
   const [email, setEmail] = useState(presetEmail);
@@ -52,9 +52,9 @@ export function ResetForm() {
     const cleanEmail = normalizeEmail(email);
     try {
       await api.resetPassword({ email: cleanEmail, password, code });
-      const session = await api.login(cleanEmail, password, redirectUri);
+      const session = await api.login(cleanEmail, password, continueUrl ? null : redirectUri);
       setDone(true);
-      finish(session.token, session.user, { redirectUrl: session.redirect_url, next });
+      finish(session, { continueUrl, next });
     } catch (err) {
       const { message, field } = explain(err);
       stage.fail();

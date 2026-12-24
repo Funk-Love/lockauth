@@ -3,10 +3,13 @@
 import {
   Award,
   Ban,
+  Bot,
   KeyRound,
   ListMinus,
   ListPlus,
   LogIn,
+  LogOut,
+  ShieldAlert,
   Monitor,
   PenLine,
   Shield,
@@ -19,6 +22,7 @@ import {
   Undo2,
   UserCheck,
   UserPlus,
+  Unplug,
   UserX,
   Zap,
 } from 'lucide-react';
@@ -36,6 +40,12 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   update_profile: PenLine,
   sso_authorize: SquareArrowOutUpRight,
   service_access: Zap,
+  logout: LogOut,
+  revoke_session: LogOut,
+  token_reuse: ShieldAlert,
+  assistant_connect: Bot,
+  assistant_deny: Bot,
+  assistant_disconnect: Unplug,
   claim_badge: Award,
   'admin.enable_user': UserCheck,
   'admin.disable_user': UserX,
@@ -45,6 +55,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   'admin.blacklist_remove': Undo2,
   'admin.whitelist_add': ListPlus,
   'admin.whitelist_update': PenLine,
+  'admin.update_profile': PenLine,
   'admin.whitelist_remove': ListMinus,
   'admin.badge_revoke': Undo2,
   'admin.badge_restore': Award,
@@ -71,6 +82,9 @@ function subject(log: AuthLog): string | null {
   if (target) return target.name || target.email || null;
   if (typeof d.email === 'string') return d.email;
   if (typeof d.pattern === 'string') return d.pattern;
+  if (typeof d.assistant === 'string') return d.assistant;
+  if (d.others === true) return '其他所有设备';
+  if (typeof d.device === 'string') return parseUserAgent(d.device).label;
   if (d.avatar === 'updated') return '更换头像';
   if (d.avatar === 'removed') return '移除头像';
   const name = d.name as { from?: string; to?: string } | undefined;

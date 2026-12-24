@@ -1,8 +1,12 @@
 /**
- * 后端接口。所有请求都走这里：自动带上 Token，错误统一成 ApiError。
+ * 后端接口。所有请求都走这里：自动带上访问令牌，错误统一成 ApiError。
+ *
+ * 登录状态是后端设的 httpOnly cookie（这台设备的会话），浏览器自动带；
+ * 访问令牌（1 小时）只放在内存里，由 lib/auth.tsx 管理，过期前凭 cookie 换新。
  */
 
-export const TOKEN_KEY = 'auth_token';
+/** 2.2.0 以前的控制台把 7 天的令牌存在 localStorage 的这个键里；现在只用来清掉残留 */
+export const LEGACY_TOKEN_KEY = 'auth_token';
 
 export const API_BASE = (
   process.env.NEXT_PUBLIC_API_URL ||
@@ -71,6 +75,59 @@ export interface Overview {
   services: Record<string, number>;
   failed_logins_24h: number;
   tracking_since: string | null;
+}
+
+export interface Device {
+  id: string;
+  current: boolean;
+  created_at: string;
+  last_seen_at: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  /** 在这台设备上授权过、现在仍有效的服务 */
+  services: string[];
+}
+
+/** 已连接的 AI 助手：一个助手访问一个服务一条 */
+export interface ConnectedAssistant {
+  id: number;
+  name: string;
+  /** 内置清单里的：元数据所在的域名；动态注册的：授权后回到的域名，本机是 localhost */
+  host: string;
+  /** 动态注册的名字是它自报的 */
+  verified: boolean;
+  /** 服务短名：plan / cloud */
+  service: string;
+  created_at: string;
+  last_used_at: string;
+}
+
+/** 同意页要显示的授权请求 */
+export interface ConsentInfo {
+  assistant: { name: string; host: string; verified: boolean };
+  service: { key: string; name: string };
+  /** 授权后回到哪里：域名，本机是 localhost，自定义协议是 "xxx://" */
+  redirect_host: string;
+  user: { id: number; name: string; email: string };
+  /** 没登录时，登录完回到这里 */
+  authorize_url: string;
+}
+
+/** 内置的 AI 助手（清单随版本发布，管理员只能开关） */
+export interface BuiltinAssistant {
+  client_id: string;
+  name: string;
+  host: string;
+  enabled: boolean;
+  /** 现在连着多少人次 */
+  connected: number;
+}
+
+/** 动态注册的 AI 工具（名字是它自报的） */
+export interface RegisteredAssistant extends BuiltinAssistant {
+  created_at: string;
+  /** 有没有人同意过；没有的注册 30 天后作废 */
+  used: boolean;
 }
 
 export interface WhitelistEntry {
@@ -155,12 +212,25 @@ export class ApiError extends Error {
   }
 }
 
-export function readToken(): string | null {
-  if (typeof window === 'undefined') return null;
+// ---------------------------------------------------------------- 内存里的访问令牌
+
+let accessToken: string | null = null;
+let refresher: (() => Promise<string | null>) | null = null;
+
+export function setAccessToken(token: string | null) {
+  accessToken = token;
+}
+
+/** 401 时调它换一张新令牌再重试一次（由 AuthProvider 注册） */
+export function setTokenRefresher(fn: (() => Promise<string | null>) | null) {
+  refresher = fn;
+}
+
+export function clearLegacyToken() {
   try {
-    return window.localStorage.getItem(TOKEN_KEY);
+    window.localStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch {
-    return null;
+    /* 隐私模式等情况下读写不了，忽略 */
   }
 }
 
@@ -170,14 +240,16 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Query;
-  /** 不传就用本地存的；传 null 表示不带 */
+  /** 不传就用内存里的；传 null 表示不带 */
   token?: string | null;
   signal?: AbortSignal;
+  /** 内部用：已经续过一次了 */
+  retried?: boolean;
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, query, signal } = options;
-  const token = options.token === undefined ? readToken() : options.token;
+  const token = options.token === undefined ? accessToken : options.token;
 
   let url = `${API_BASE}${path}`;
   if (query) {
@@ -200,7 +272,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
-      credentials: 'omit',
+      // 会话 cookie 靠它带上；生产环境前后端同源，本地是 localhost 的不同端口
+      credentials: 'include',
     });
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err;
@@ -215,6 +288,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     } catch {
       data = null;
     }
+  }
+
+  // 令牌过期（比如电脑睡了一觉）：凭会话换一张新的，重试一次
+  if (response.status === 401 && token && options.token === undefined && !options.retried && refresher) {
+    const fresh = await refresher();
+    if (fresh) return request<T>(path, { ...options, retried: true });
   }
 
   if (!response.ok) {
@@ -237,8 +316,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
 export interface SessionResponse {
   success: boolean;
-  message: string;
+  message?: string;
   token: string;
+  expires_in: number;
   user: User;
   redirect_url?: string;
 }
@@ -277,7 +357,31 @@ export const api = {
 
   me: (token?: string | null) => request<{ success: boolean; user: User }>('/auth/me', { token }),
 
-  refresh: (token?: string | null) => request<SessionResponse>('/auth/refresh', { method: 'POST', token }),
+  /** 凭这台设备的会话 cookie 换一张控制台令牌；没登录是 401 */
+  session: () => request<SessionResponse>('/auth/session', { method: 'POST', token: null }),
+
+  logout: () => request<{ success: boolean }>('/auth/logout', { method: 'POST', token: null }),
+
+  devices: () => request<{ success: boolean; sessions: Device[] }>('/auth/me/sessions'),
+
+  revokeDevice: (id: string) => request<{ success: boolean }>(`/auth/me/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  revokeOtherDevices: () => request<{ success: boolean }>('/auth/me/sessions/revoke-others', { method: 'POST' }),
+
+  assistants: () => request<{ success: boolean; assistants: ConnectedAssistant[] }>('/auth/me/assistants'),
+
+  disconnectAssistant: (id: number) => request<{ success: boolean }>(`/auth/me/assistants/${id}`, { method: 'DELETE' }),
+
+  /** 同意页：query 是授权请求原样的参数，凭会话 cookie 认人 */
+  consentInfo: (query: string) =>
+    request<{ success: boolean } & ConsentInfo>(`/oauth/consent?${query}`, { token: null }),
+
+  consentDecide: (query: string, approve: boolean) =>
+    request<{ success: boolean; redirect: string }>('/oauth/consent', {
+      method: 'POST',
+      body: { query, approve },
+      token: null,
+    }),
 
   authorize: (redirect_uri: string) =>
     request<{ success: boolean; redirect_url: string; service: string | null; token: string }>('/auth/sso/authorize', {
@@ -306,10 +410,10 @@ export const api = {
   removeAvatar: () => request<{ success: boolean; user: User }>('/auth/me/avatar', { method: 'DELETE' }),
 
   updateProfile: (name: string) =>
-    request<{ success: boolean; user: User; token: string }>('/auth/me', { method: 'PATCH', body: { name } }),
+    request<{ success: boolean; user: User }>('/auth/me', { method: 'PATCH', body: { name } }),
 
   changePassword: (current_password: string, new_password: string) =>
-    request<{ success: boolean; message: string; token: string; user: User }>('/auth/me/password', {
+    request<{ success: boolean; message: string; token?: string; user: User }>('/auth/me/password', {
       method: 'POST',
       body: { current_password, new_password },
     }),
@@ -340,6 +444,21 @@ export const api = {
     setRole: (id: number, is_admin: boolean) =>
       request<{ success: boolean; user: User }>(`/admin/users/${id}/role`, { method: 'PUT', body: { is_admin } }),
 
+    /** 管理员代改成员的名字和头像（头像同样是直传：要地址、PUT、确认） */
+    rename: (id: number, name: string) =>
+      request<{ success: boolean; user: User }>(`/admin/users/${id}`, { method: 'PATCH', body: { name } }),
+
+    avatarUploadUrl: (id: number, content_type: string, size: number) =>
+      request<{ success: boolean; upload_url: string; key: string; headers: Record<string, string> }>(
+        `/admin/users/${id}/avatar/upload-url`,
+        { method: 'POST', body: { content_type, size } },
+      ),
+
+    confirmAvatar: (id: number, key: string) =>
+      request<{ success: boolean; user: User }>(`/admin/users/${id}/avatar`, { method: 'POST', body: { key } }),
+
+    removeAvatar: (id: number) => request<{ success: boolean; user: User }>(`/admin/users/${id}/avatar`, { method: 'DELETE' }),
+
     whitelist: (q: { page?: number; per_page?: number; search?: string }) =>
       request<{ success: boolean; whitelist: WhitelistEntry[]; pagination: Pagination }>('/admin/whitelist', { query: q }),
 
@@ -361,7 +480,8 @@ export const api = {
     removeBlacklist: (email: string) =>
       request<{ success: boolean }>(`/admin/blacklist/${encodeURIComponent(email)}`, { method: 'DELETE' }),
 
-    redirects: () => request<{ success: boolean; builtin: string[]; rules: RedirectRule[] }>('/admin/redirects'),
+    redirects: () =>
+      request<{ success: boolean; builtin: string[]; rules: RedirectRule[] }>('/admin/redirects'),
 
     addRedirect: (data: { pattern: string; note?: string }) =>
       request<{ success: boolean; rule: RedirectRule }>('/admin/redirects', { method: 'POST', body: data }),
@@ -371,7 +491,13 @@ export const api = {
 
     removeRedirect: (id: number) => request<{ success: boolean }>(`/admin/redirects/${id}`, { method: 'DELETE' }),
 
-    badges: (badge = 'halloween-2026') =>
+    assistants: () =>
+      request<{ success: boolean; assistants: BuiltinAssistant[]; registered: RegisteredAssistant[] }>('/admin/assistants'),
+
+    switchAssistant: (clientId: string, enabled: boolean) =>
+      request<{ success: boolean }>('/admin/assistants', { method: 'PUT', body: { client_id: clientId, enabled } }),
+
+    badges: (badge: string) =>
       request<{ success: boolean; badge: Omit<MemberBadge, 'earned_at' | 'claimed_at' | 'serial'>; holders: BadgeHolder[]; available: boolean }>(
         '/admin/badges',
         { query: { badge } },

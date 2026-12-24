@@ -1,0 +1,502 @@
+{
+  "about": "各 AI 客户端公开的 Client ID Metadata Document 副本。LockAuth 运行时不去厂商网站取（服务器在大陆，多数厂商会拒绝），只认这里的。来源清单：https://oauth.net/2/client-id-metadata-document/ 。厂商改了回调地址时更新这份文件、重新发版。",
+  "captured": "2026-12-02",
+  "clients": [
+    {
+      "client_id": "https://ampcode.com/oauth/client-metadata.json",
+      "client_name": "Amp",
+      "client_uri": "https://ampcode.com",
+      "redirect_uris": [
+        "https://ampcode.com/auth/mcp/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://chatgpt.com/oauth/client.json",
+      "client_uri": "https://chatgpt.com/",
+      "redirect_uris": [
+        "https://chatgpt.com/connector_platform_oauth_redirect"
+      ],
+      "token_endpoint_auth_method": "private_key_jwt",
+      "token_endpoint_auth_methods_supported": [
+        "none",
+        "private_key_jwt"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "client_name": "ChatGPT",
+      "logo_uri": "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+      "token_endpoint_auth_signing_alg": "RS256",
+      "jwks_uri": "https://chatgpt.com/oauth/jwks.json"
+    },
+    {
+      "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata",
+      "client_name": "Claude",
+      "client_uri": "https://claude.ai",
+      "redirect_uris": [
+        "https://claude.ai/api/mcp/auth_callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://claude.ai/oauth/claude-code-client-metadata",
+      "client_name": "Claude Code",
+      "client_uri": "https://claude.ai",
+      "redirect_uris": [
+        "http://localhost/callback",
+        "http://127.0.0.1/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://chatgpt.com/oauth/codex/client.json",
+      "client_uri": "https://chatgpt.com/codex",
+      "application_type": "native",
+      "redirect_uris": [
+        "http://127.0.0.1/callback",
+        "http://localhost/callback"
+      ],
+      "token_endpoint_auth_method": "none",
+      "token_endpoint_auth_methods_supported": [
+        "none"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "client_name": "Codex",
+      "logo_uri": "https://persistent.oaistatic.com/sonic/misc/openai-logo.png"
+    },
+    {
+      "client_id": "https://cursor.com/oauth/mcp-client.json",
+      "client_name": "Cursor",
+      "client_uri": "https://cursor.com",
+      "logo_uri": "https://ptht05hbb1ssoooe.public.blob.vercel-storage.com/assets/uploads/cursorlogomcpv3.svg",
+      "redirect_uris": [
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+        "https://www.cursor.com/bot/mcp/oauth/callback",
+        "https://grok.com/connectors-oauth-exchange-code/",
+        "http://localhost:8787/callback",
+        "http://127.0.0.1:8787/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "client_ip_ranges_uri": "https://cursor.com/oauth/mcp-client-ip-ranges.json"
+    },
+    {
+      "client_id": "https://dust.tt/.well-known/oauth-client.json",
+      "client_name": "Dust",
+      "client_uri": "https://dust.tt",
+      "logo_uri": "https://dust.tt/static/AppIcon.png",
+      "tos_uri": "https://dust.tt/terms",
+      "policy_uri": "https://dust.tt/privacy",
+      "contacts": [
+        "support@dust.com"
+      ],
+      "software_id": "dust",
+      "redirect_uris": [
+        "https://dust.tt/oauth/mcp/finalize"
+      ],
+      "token_endpoint_auth_method": "none",
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ]
+    },
+    {
+      "client_id": "https://github.com/copilot/cli/client-metadata.json",
+      "client_name": "GitHub Copilot CLI",
+      "client_uri": "https://github.com/features/copilot",
+      "application_type": "native",
+      "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:device_code"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "redirect_uris": [
+        "http://127.0.0.1/",
+        "http://127.0.0.1/callback"
+      ]
+    },
+    {
+      "client_id": "https://antigravity.google/oauth/client-metadata.json",
+      "client_name": "Google Antigravity",
+      "client_uri": "https://antigravity.google",
+      "logo_uri": "https://antigravity.google/assets/image/brand/antigravity-icon__full-color.png",
+      "redirect_uris": [
+        "https://antigravity.google/oauth-callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://goose-docs.ai/oauth/client-metadata.json",
+      "client_name": "goose",
+      "logo_uri": "https://goose-docs.ai/img/logo_light.png",
+      "redirect_uris": [
+        "http://127.0.0.1/oauth_callback",
+        "http://[::1]/oauth_callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "code_challenge_methods_supported": [
+        "S256"
+      ]
+    },
+    {
+      "client_id": "https://grok.com/oauth/mcp-client.json",
+      "client_name": "Grok",
+      "client_uri": "https://grok.com",
+      "logo_uri": "https://grok.com/icon-512x512.png",
+      "redirect_uris": [
+        "https://grok.com/connectors-oauth-exchange-code/",
+        "https://console.x.ai/connectors-oauth-exchange-code/",
+        "http://localhost:8787/callback",
+        "http://127.0.0.1:8787/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://huggingface.co/chat/api/mcp/oauth/client-metadata",
+      "client_name": "HuggingChat",
+      "redirect_uris": [
+        "https://huggingface.co/chat/api/mcp/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://kilo.ai/docs/oauth/kilo/client.json",
+      "client_name": "Kilo",
+      "client_uri": "https://kilo.ai",
+      "redirect_uris": [
+        "http://127.0.0.1:19876/mcp/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://kiro.dev/oauth/client-metadata.json",
+      "client_name": "Kiro",
+      "client_uri": "https://kiro.dev",
+      "redirect_uris": [
+        "http://localhost/oauth/callback",
+        "http://127.0.0.1/oauth/callback",
+        "http://localhost/kiro-mcp/oauth/callback",
+        "http://127.0.0.1/kiro-mcp/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://app.lobehub.com/oauth/connector/client-metadata.json",
+      "client_name": "LobeHub",
+      "client_uri": "https://app.lobehub.com/",
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "logo_uri": "https://app.lobehub.com/app-icons/icon-192x192.png",
+      "redirect_uris": [
+        "https://app.lobehub.com/oauth/connector/callback"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://code.mastra.ai/.well-known/oauth-client/mastracode.json",
+      "client_name": "Mastra Code",
+      "client_uri": "https://code.mastra.ai/",
+      "logo_uri": "https://code.mastra.ai/img/favicon.ico",
+      "redirect_uris": [
+        "http://127.0.0.1:1458/oauth/callback",
+        "http://127.0.0.1:1459/oauth/callback",
+        "http://127.0.0.1:1460/oauth/callback",
+        "http://127.0.0.1:1461/oauth/callback",
+        "http://127.0.0.1:1462/oauth/callback",
+        "http://127.0.0.1:1463/oauth/callback",
+        "http://127.0.0.1:1464/oauth/callback",
+        "http://127.0.0.1:1465/oauth/callback",
+        "http://127.0.0.1:1466/oauth/callback",
+        "http://127.0.0.1:1467/oauth/callback",
+        "http://127.0.0.1:1468/oauth/callback",
+        "http://127.0.0.1/oauth/callback",
+        "http://localhost/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "software_id": "mastra-code"
+    },
+    {
+      "client_id": "https://www.mcpjam.com/.well-known/oauth/client-metadata.json",
+      "client_name": "MCPJam",
+      "client_uri": "https://www.mcpjam.com",
+      "logo_uri": "https://www.mcpjam.com/mcp_jam_2row.png",
+      "redirect_uris": [
+        "http://127.0.0.1:6274/oauth/callback",
+        "http://127.0.0.1:6274/callback",
+        "http://127.0.0.1:6274/oauth/callback/debug",
+        "http://localhost:6274/oauth/callback",
+        "http://localhost:6274/callback",
+        "http://localhost:6274/oauth/callback/debug",
+        "http://127.0.0.1:5173/oauth/callback",
+        "http://127.0.0.1:5173/oauth/callback/debug",
+        "http://localhost:5173/oauth/callback",
+        "http://localhost:5173/oauth/callback/debug",
+        "https://app.mcpjam.com/oauth/callback",
+        "https://app.mcpjam.com/oauth/callback/debug",
+        "https://staging.mcpjam.com/oauth/callback",
+        "https://staging.mcpjam.com/oauth/callback/debug",
+        "https://score.mcpjam.com/oauth/callback",
+        "https://score.mcpjam.com/oauth/callback/debug",
+        "https://www.score.mcpjam.com/oauth/callback",
+        "https://www.score.mcpjam.com/oauth/callback/debug"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:device_code"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "application_type": "native"
+    },
+    {
+      "client_id": "https://www.notion.so/oauth/mcp-client-metadata.json",
+      "client_name": "Notion",
+      "client_uri": "https://www.notion.so",
+      "logo_uri": "https://app.notion.com/images/notion-logo-block-main.svg",
+      "redirect_uris": [
+        "https://www.notion.so/workflows/mcp/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "application_type": "web"
+    },
+    {
+      "client_id": "https://cloud.onyx.app/api/mcp/oauth/client-metadata",
+      "client_name": "Onyx",
+      "redirect_uris": [
+        "https://cloud.onyx.app/mcp/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://opencode.ai/oauth/opencode/client.json",
+      "client_name": "opencode",
+      "client_uri": "https://opencode.ai",
+      "logo_uri": "https://opencode.ai/web-app-manifest-512x512.png",
+      "application_type": "native",
+      "redirect_uris": [
+        "http://127.0.0.1/callback",
+        "http://localhost/callback",
+        "http://127.0.0.1/mcp/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "token_endpoint_auth_methods_supported": [
+        "none"
+      ]
+    },
+    {
+      "client_id": "https://www.postman.com/.well-known/oauth/client-metadata.json",
+      "client_name": "Postman",
+      "client_uri": "https://www.postman.com",
+      "redirect_uris": [
+        "https://oauth.pstmn.io/v1/callback",
+        "https://oauth.pstmn.io/v1/browser-callback",
+        "https://oauth.pstmn-beta.io/v1/callback",
+        "https://oauth.pstmn-stage.io/v1/callback",
+        "https://oauth-dev.pstmn-beta.io/v1/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "https://replit.com/oauth/client.json",
+      "client_name": "Replit",
+      "redirect_uris": [
+        "https://replit.com/connectors/oauth/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "application_type": "native",
+      "client_id": "https://toolhive.dev/oauth/client-metadata.json",
+      "client_name": "ToolHive MCP Client",
+      "client_uri": "https://github.com/stacklok/toolhive",
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "redirect_uris": [
+        "http://localhost:8666/callback"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_name": "Visual Studio Code",
+      "logo_uri": "https://code.visualstudio.com/assets/branding/code-stable.png",
+      "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:device_code"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "application_type": "native",
+      "client_id": "https://vscode.dev/oauth/client-metadata.json",
+      "client_uri": "https://vscode.dev/product",
+      "redirect_uris": [
+        "http://127.0.0.1:33418/",
+        "https://vscode.dev/redirect"
+      ]
+    },
+    {
+      "client_id": "https://zed.dev/oauth/client-metadata.json",
+      "client_name": "Zed",
+      "client_uri": "https://zed.dev",
+      "redirect_uris": [
+        "http://127.0.0.1/callback"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "token_endpoint_auth_method": "none",
+      "logo_uri": "https://cdn.zed.dev/images/logo-dark.png"
+    }
+  ]
+}

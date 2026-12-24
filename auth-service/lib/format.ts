@@ -125,6 +125,12 @@ const ACTIONS: Record<string, string> = {
   sso_authorize: '授权登录',
   service_access: '访问服务',
   claim_badge: '领取徽章',
+  logout: '退出登录',
+  revoke_session: '退出设备',
+  token_reuse: '登录凭证异常',
+  assistant_connect: '连接 AI 助手',
+  assistant_deny: '拒绝 AI 助手',
+  assistant_disconnect: '断开 AI 助手',
   'admin.enable_user': '恢复账号',
   'admin.disable_user': '停用账号',
   'admin.grant_admin': '设为管理员',
@@ -141,6 +147,9 @@ const ACTIONS: Record<string, string> = {
   'admin.redirect_enable': '开启回跳地址',
   'admin.redirect_disable': '关闭回跳地址',
   'admin.redirect_remove': '删除回跳地址',
+  'admin.update_profile': '修改成员资料',
+  'admin.assistant_enable': '开启 AI 助手',
+  'admin.assistant_disable': '关闭 AI 助手',
 };
 
 export function actionLabel(action: string, success = true): string {
@@ -152,6 +161,8 @@ export const SERVICE_META: Record<string, { name: string; tint: string }> = {
   cloud: { name: 'LockCloud', tint: 'var(--brass)' },
   ai: { name: 'LockAI', tint: 'var(--amber)' },
   plan: { name: 'LockPlan', tint: 'var(--lilac)' },
+  games: { name: 'LockGames', tint: 'var(--fg-soft)' },
+  music: { name: 'LockMusic', tint: 'var(--avocado)' },
   main: { name: '主页', tint: 'var(--fg-soft)' },
   auth: { name: 'LockAuth', tint: 'var(--accent)' },
   local: { name: '本地开发', tint: 'var(--fg-faint)' },

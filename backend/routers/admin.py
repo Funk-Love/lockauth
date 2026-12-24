@@ -15,19 +15,34 @@ from config import settings
 from database import get_db
 from deps import RequestMeta, admin_user, request_meta
 from errors import ApiError, ErrorCode, invalid
-from models import AuthLog, EmailBlacklist, EmailWhitelist, RedirectRule, User, UserBadge
+from models import (
+    AssistantGrant,
+    AssistantSwitch,
+    AuthLog,
+    EmailBlacklist,
+    EmailWhitelist,
+    RedirectRule,
+    RegisteredClient,
+    User,
+    UserBadge,
+)
+from ratelimit import enforce
 from schemas import (
+    AssistantSwitchBody,
+    AvatarConfirmBody,
+    AvatarUploadBody,
     BlacklistBody,
     RedirectRuleBody,
     RedirectRuleUpdateBody,
+    UpdateProfileBody,
     UserRoleBody,
     UserStatusBody,
     WhitelistBody,
     WhitelistUpdateBody,
 )
-from services import audit, badges
+from services import assistants, audit, avatar, badges, sessions
 from services.redirects import clean_rule, parse_rule
-from validation import ZJU_DOMAIN, check_email_format, normalize_email
+from validation import ZJU_DOMAIN, check_email_format, clean_name, normalize_email, require
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -85,6 +100,8 @@ def set_user_status(user_id: int, body: UserStatusBody, admin: User = Depends(ad
     if user.is_active != body.is_active:
         user.is_active = body.is_active
         db.commit()
+        if not user.is_active:
+            sessions.revoke_user(db, user.id)
         audit.record(db, "admin.enable_user" if body.is_active else "admin.disable_user", meta, user=admin,
                      detail={"target": user.brief()})
     return {"success": True, "message": "用户状态已更新", "user": user.to_dict()}
@@ -106,6 +123,72 @@ def set_user_role(user_id: int, body: UserRoleBody, admin: User = Depends(admin_
         audit.record(db, "admin.grant_admin" if body.is_admin else "admin.revoke_admin", meta, user=admin,
                      detail={"target": user.brief()})
     return {"success": True, "message": "管理员身份已更新", "user": user.to_dict()}
+
+
+# ---------------------------------------------------------------- 成员的名字和头像（管理员代改）
+
+def _target(db: Session, user_id: int) -> User:
+    user = db.get(User, user_id)
+    if not user:
+        raise ApiError(ErrorCode.NOT_FOUND, "用户不存在", 404)
+    return user
+
+
+@router.patch("/users/{user_id}")
+def update_user_profile(user_id: int, body: UpdateProfileBody, admin: User = Depends(admin_user),
+                        db: Session = Depends(get_db), meta: RequestMeta = Depends(request_meta)):
+    """改名字，规则和本人改的一样。"""
+    user = _target(db, user_id)
+    name = clean_name(body.name)
+    if name != user.name:
+        old = user.name
+        user.name = name
+        db.commit()
+        audit.record(db, "admin.update_profile", meta, user=admin,
+                     detail={"target": user.brief(), "name": {"from": old, "to": name}})
+    return {"success": True, "message": "已保存", "user": user.to_dict()}
+
+
+@router.post("/users/{user_id}/avatar/upload-url")
+def user_avatar_upload_url(user_id: int, body: AvatarUploadBody, admin: User = Depends(admin_user),
+                           db: Session = Depends(get_db)):
+    """头像和本人换的一样是浏览器直传：先要签名地址（放在这个成员的目录下），传完再确认。"""
+    user = _target(db, user_id)
+    enforce(f"admin-avatar:{admin.id}", 60, 3600, "操作太频繁，请稍后再试")
+    problem = avatar.upload_problem(body.content_type, body.size)
+    if problem:
+        raise invalid(*problem)
+    return {"success": True, **avatar.upload_url(user.id, body.content_type)}
+
+
+@router.post("/users/{user_id}/avatar")
+def user_avatar_confirm(user_id: int, body: AvatarConfirmBody, admin: User = Depends(admin_user),
+                        db: Session = Depends(get_db), meta: RequestMeta = Depends(request_meta)):
+    user = _target(db, user_id)
+    key = require(body.key, "key")
+    problem = avatar.key_problem(user.id, key)
+    if problem:
+        raise invalid(problem, "key")
+    old = user.avatar_key
+    user.avatar_key = key
+    db.commit()
+    if old != key:
+        avatar.remove(old)
+    audit.record(db, "admin.update_profile", meta, user=admin, detail={"target": user.brief(), "avatar": "updated"})
+    return {"success": True, "message": "头像已更新", "user": user.to_dict()}
+
+
+@router.delete("/users/{user_id}/avatar")
+def user_avatar_delete(user_id: int, admin: User = Depends(admin_user), db: Session = Depends(get_db),
+                       meta: RequestMeta = Depends(request_meta)):
+    user = _target(db, user_id)
+    old = user.avatar_key
+    if old:
+        user.avatar_key = None
+        db.commit()
+        avatar.remove(old)
+        audit.record(db, "admin.update_profile", meta, user=admin, detail={"target": user.brief(), "avatar": "removed"})
+    return {"success": True, "message": "头像已移除", "user": user.to_dict()}
 
 
 # ---------------------------------------------------------------- 黑名单
@@ -138,6 +221,9 @@ def add_blacklist(body: BlacklistBody, admin: User = Depends(admin_user), db: Se
     entry = EmailBlacklist(email=email, reason=reason, blocked_by=admin.id, blocked_at=datetime.utcnow())
     db.add(entry)
     db.commit()
+    blocked = db.query(User).filter_by(email=email).first()
+    if blocked:
+        sessions.revoke_user(db, blocked.id)
     audit.record(db, "admin.blacklist_add", meta, user=admin, detail={"email": email, "reason": reason or None})
     return JSONResponse({"success": True, "message": "邮箱已添加到黑名单", "blacklist": entry.to_dict()}, status_code=201)
 
@@ -263,7 +349,8 @@ def add_redirect(body: RedirectRuleBody, admin: User = Depends(admin_user), db: 
                          enabled=body.enabled is not False, added_by=admin.id, added_at=now, updated_at=now)
     db.add(entry)
     db.commit()
-    audit.record(db, "admin.redirect_add", meta, user=admin, detail={"pattern": pattern, "enabled": entry.enabled})
+    audit.record(db, "admin.redirect_add", meta, user=admin,
+                 detail={"pattern": pattern, "enabled": entry.enabled})
     return JSONResponse({"success": True, "message": "已添加", "rule": entry.to_dict()}, status_code=201)
 
 
@@ -299,6 +386,68 @@ def remove_redirect(rule_id: int, admin: User = Depends(admin_user), db: Session
     db.commit()
     audit.record(db, "admin.redirect_remove", meta, user=admin, detail={"pattern": pattern})
     return {"success": True, "message": "已删除"}
+
+
+# ---------------------------------------------------------------- AI 助手（内置清单的开关）
+
+@router.get("/assistants")
+def list_assistants(admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """内置的 AI 助手（services/assistant_clients.json）和动态注册的、开没开、现在连着多少人次。
+    动态注册的只列有人用过的和 30 天内注册的（过期没人用的不列）。"""
+    off = assistants.disabled(db)
+    counts = defaultdict(int)
+    for (client_id,) in db.query(AssistantGrant.client_id).filter(AssistantGrant.revoked_at.is_(None)):
+        counts[client_id] += 1
+    items = [{"client_id": m.client_id, "name": m.name, "host": m.host, "enabled": m.client_id not in off,
+              "connected": counts.get(m.client_id, 0)} for m in assistants.builtin().values()]
+    now = datetime.utcnow()
+    rows = db.query(RegisteredClient).filter(sa.or_(
+        RegisteredClient.first_used_at.isnot(None),
+        RegisteredClient.created_at > now - assistants.REGISTRATION_TTL,
+    )).order_by(RegisteredClient.created_at.desc()).limit(200).all()
+    registered = []
+    for row in rows:
+        meta = assistants.registered_meta(row)
+        registered.append({"client_id": row.client_id, "name": row.client_name, "host": meta.host,
+                           "enabled": row.enabled, "connected": counts.get(row.client_id, 0),
+                           "created_at": row.created_at.isoformat(),
+                           "used": row.first_used_at is not None})
+    return {"success": True, "assistants": items, "registered": registered}
+
+
+@router.put("/assistants")
+def switch_assistant(body: AssistantSwitchBody, admin: User = Depends(admin_user), db: Session = Depends(get_db),
+                     meta: RequestMeta = Depends(request_meta)):
+    """关掉以后这个助手不能再授权、续期；已发出的访问令牌最多还能用 1 小时。同意记录保留，重新打开就恢复。"""
+    if body.enabled is None:
+        raise invalid("缺少 enabled")
+    if assistants.is_registered_id(body.client_id):
+        row = db.get(RegisteredClient, body.client_id)
+        if not row:
+            raise invalid("没有这个助手")
+        if row.enabled != body.enabled:
+            row.enabled = body.enabled
+            row.updated_by = admin.id
+            db.commit()
+            action = "admin.assistant_enable" if body.enabled else "admin.assistant_disable"
+            audit.record(db, action, meta, user=admin, detail={"assistant": row.client_name, "verified": False})
+        return {"success": True, "message": "已更新", "enabled": body.enabled}
+    found = assistants.builtin().get(body.client_id or "")
+    if not found:
+        raise invalid("没有这个助手")
+    entry = db.get(AssistantSwitch, found.client_id)
+    was = entry.enabled if entry else True
+    if body.enabled != was:
+        if entry is None:
+            entry = AssistantSwitch(client_id=found.client_id)
+            db.add(entry)
+        entry.enabled = body.enabled
+        entry.updated_by = admin.id
+        entry.updated_at = datetime.utcnow()
+        db.commit()
+        action = "admin.assistant_enable" if body.enabled else "admin.assistant_disable"
+        audit.record(db, action, meta, user=admin, detail={"assistant": found.name})
+    return {"success": True, "message": "已更新", "enabled": body.enabled}
 
 
 # ---------------------------------------------------------------- 概览（新）
@@ -442,7 +591,7 @@ def list_badges(badge: str = "halloween-2026", admin: User = Depends(admin_user)
         })
     info = badges.CATALOG.get(badge, {"name": badge, "title": badge, "description": ""})
     return {"success": True, "badge": {"badge": badge, **info}, "holders": items,
-            "available": badges.hw26_available()}
+            "available": badges.available(badge)}
 
 
 @router.put("/badges/{entry_id}/revoked")

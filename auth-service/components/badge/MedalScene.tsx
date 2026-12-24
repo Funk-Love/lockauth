@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * 万圣夜纪念章的 3D 场景。
+ * 纪念章的 3D 场景。
  *
  * 一枚金章：正面是浮雕贴图（见 medalTextures.ts），外面一圈车出来的金边，侧面滚花，背面刻字。
  * 光照用入口页同一套摄影棚环境，再加一盏跟着指针走的点光，倾斜时高光在金面上流过去。
  *
  * 交互：静止时缓缓浮动、左右轻摆；指针移到上面跟着倾斜；点一下翻面。
  * reveal 每加一，重播一次登场：从远处旋转着飞来，越转越慢，稳稳停住。
+ * 换一枚看：新的贴图画好之前先留着旧的，换上时顺势转一圈。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { studioEnvironment } from '@/components/stage/materials';
 import { stepSpring, type Spring } from '@/components/stage/motion';
+import { medalDesign } from './medalDesigns';
 import { buildMedalTextures, type MedalInscription, type MedalTextures } from './medalTextures';
 
 export interface MedalSceneProps {
@@ -65,14 +67,23 @@ function useGeometry(lite: boolean) {
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-function Medal({ textures, flipped, onFlip, reveal, lite, reducedMotion }: {
+interface Loaded {
+  key: string;
+  badge: string;
   textures: MedalTextures;
+}
+
+function Medal({ loaded, waiting, flipped, onFlip, reveal, lite, reducedMotion }: {
+  loaded: Loaded;
+  /** 台上还是上一枚，新的贴图没画好 */
+  waiting: boolean;
   flipped: boolean;
   onFlip: () => void;
   reveal: number;
   lite: boolean;
   reducedMotion: boolean;
 }) {
+  const { badge, textures } = loaded;
   const geo = useGeometry(lite);
   const group = useRef<THREE.Group>(null);
   const light = useRef<THREE.PointLight>(null);
@@ -81,6 +92,7 @@ function Medal({ textures, flipped, onFlip, reveal, lite, reducedMotion }: {
   const pitch = useRef<Spring>({ x: 0, v: 0 });
   const revealAt = useRef<number | null>(null);
   const lastReveal = useRef(0);
+  const shown = useRef(badge);
 
   const materials = useMemo(() => {
     const gold = new THREE.Color('#d9b26c');
@@ -92,7 +104,7 @@ function Medal({ textures, flipped, onFlip, reveal, lite, reducedMotion }: {
       metalnessMap: textures.front.ormMap,
       roughness: 1,
       metalness: 1,
-      emissive: new THREE.Color('#ff8a2a'),
+      emissive: new THREE.Color(medalDesign(badge).glow),
       emissiveMap: textures.front.emissiveMap,
       emissiveIntensity: 2.4,
       // 釉面要黑得透：压低非金属的反射率（只影响釉面和眼窝，金的反射来自金属度），清漆只给一层薄光
@@ -117,7 +129,7 @@ function Medal({ textures, flipped, onFlip, reveal, lite, reducedMotion }: {
     });
     const all = [face, back, rim, side];
     return { face, back, rim, side, dispose: () => all.forEach((m) => m.dispose()) };
-  }, [textures]);
+  }, [badge, textures]);
 
   useEffect(() => () => { geo.dispose(); }, [geo]);
   useEffect(() => () => { materials.dispose(); }, [materials]);
@@ -126,9 +138,13 @@ function Medal({ textures, flipped, onFlip, reveal, lite, reducedMotion }: {
     const g = group.current;
     if (!g) return;
     const t = state.clock.elapsedTime;
-    if (reveal !== lastReveal.current) {
+    if (reveal !== lastReveal.current && !waiting) {
       lastReveal.current = reveal;
       revealAt.current = reducedMotion ? null : t;
+      shown.current = badge;
+    } else if (shown.current !== badge) {
+      shown.current = badge;
+      if (!reducedMotion) yaw.current.x -= Math.PI * 2;
     }
 
     // 登场：转着飞来，越转越慢
@@ -210,29 +226,27 @@ function Studio({ lite, onReady }: { lite: boolean; onReady: () => void }) {
 }
 
 export default function MedalScene({ inscription, flipped, onFlip, reveal, lite = false, reducedMotion = false, onReady }: MedalSceneProps) {
-  const [textures, setTextures] = useState<MedalTextures | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [envReady, setEnvReady] = useState(false);
   const maxAniso = useRef(4);
-  const key = `${inscription.title}|${inscription.name}|${inscription.holder}|${inscription.serial}|${inscription.time}|${lite}`;
+  const key = `${inscription.badge}|${inscription.title}|${inscription.name}|${inscription.holder}|${inscription.serial}|${inscription.time}|${lite}`;
 
   useEffect(() => {
     let alive = true;
-    let built: MedalTextures | null = null;
-    buildMedalTextures(inscription, lite, maxAniso.current).then((t) => {
-      if (!alive) { t.dispose(); return; }
-      built = t;
-      setTextures(t);
+    buildMedalTextures(inscription, lite, maxAniso.current).then((textures) => {
+      if (alive) setLoaded({ key, badge: inscription.badge, textures });
+      else textures.dispose();
     });
-    return () => {
-      alive = false;
-      built?.dispose();
-    };
+    return () => { alive = false; };
     // key 已经涵盖 inscription 的所有字段
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
+  // 换上新的之后，旧的那套才释放
+  useEffect(() => () => { loaded?.textures.dispose(); }, [loaded]);
+
   const onEnvReady = useCallback(() => setEnvReady(true), []);
-  const ready = !!textures && envReady;
+  const ready = !!loaded && envReady;
   useEffect(() => { if (ready) onReady?.(); }, [ready, onReady]);
 
   return (
@@ -251,7 +265,9 @@ export default function MedalScene({ inscription, flipped, onFlip, reveal, lite 
       <Studio lite={lite} onReady={onEnvReady} />
       <hemisphereLight args={['#f3e7d4', '#120e0b', 0.25]} />
       <directionalLight position={[-3, 4, 5]} intensity={1.2} color="#ffe6c8" />
-      {textures && <Medal textures={textures} flipped={flipped} onFlip={onFlip} reveal={reveal} lite={lite} reducedMotion={reducedMotion} />}
+      {loaded && (
+        <Medal loaded={loaded} waiting={loaded.key !== key} flipped={flipped} onFlip={onFlip} reveal={reveal} lite={lite} reducedMotion={reducedMotion} />
+      )}
     </Canvas>
   );
 }

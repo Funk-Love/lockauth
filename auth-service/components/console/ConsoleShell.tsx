@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Award,
   Ban,
+  Bot,
   DoorOpen,
   Gauge,
   KeyRound,
@@ -42,6 +43,7 @@ const ADMIN: NavItem[] = [
   { href: '/admin/whitelist', label: '校友白名单', icon: UserRoundCheck },
   { href: '/admin/blacklist', label: '黑名单', icon: Ban },
   { href: '/admin/redirects', label: '回跳地址', icon: Route },
+  { href: '/admin/assistants', label: 'AI 助手', icon: Bot },
   { href: '/admin/badges', label: '纪念徽章', icon: Award },
   { href: '/admin/logs', label: '操作日志', icon: ScrollText },
 ];
@@ -112,8 +114,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <p className="truncate text-[11.5px] text-fg-faint">{user.email}</p>
         </div>
         <button
-          onClick={() => {
-            logout();
+          onClick={async () => {
+            await logout();
             router.replace('/');
           }}
           className="flex size-8 shrink-0 items-center justify-center rounded-lg text-fg-faint transition-colors hover:bg-surface-2 hover:text-fg"

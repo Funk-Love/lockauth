@@ -108,3 +108,8 @@ class RedirectRuleBody(_Body):
 class RedirectRuleUpdateBody(_Body):
     note: str | None = None
     enabled: bool | None = None
+
+
+class AssistantSwitchBody(_Body):
+    client_id: str | None = None
+    enabled: bool | None = None

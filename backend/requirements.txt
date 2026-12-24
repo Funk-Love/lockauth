@@ -15,6 +15,12 @@ SQLAlchemy==2.0.54
 PyJWT==2.14.0
 bcrypt==5.0.0
 
+# OAuth 2.1 / OpenID Connect server (protocol layer), JOSE, RSA signing
+Authlib==1.9.10
+joserfc==1.8.0
+# already installed as a dependency of oss2 (aliyun-python-sdk-core); listed because signing needs it
+cryptography>=41
+
 # Avatars on Aliyun OSS (lock-publicfiles)
 oss2==2.19.1
 

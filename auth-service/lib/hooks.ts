@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 function subscribeMedia(query: string) {
   return (callback: () => void) => {
@@ -39,6 +39,19 @@ export function useDebounced<T>(value: T, delay = 350): T {
     return () => clearTimeout(t);
   }, [value, delay]);
   return v;
+}
+
+/**
+ * 按参数拉数据：`key` 变了自动重拉，`loading` 表示当前参数的结果还没回来，`reload` 给增删改之后手动刷新。
+ * `run` 要用 useCallback 包住，并在自己的回调里写 state（effect 里不同步 setState）。
+ */
+export function useLoader(key: string, run: () => Promise<unknown>) {
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const reload = useCallback(() => run().finally(() => setLoaded(key)), [run, key]);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  return { loading: loaded !== key, reload };
 }
 
 /** 每分钟重渲染一次，让"3 分钟前"这类文字自己走 */

@@ -6,6 +6,8 @@ import { useAuth } from '@/lib/auth';
 import { explain } from '@/lib/errors';
 import { passwordError, passwordStrength } from '@/lib/validate';
 import { ActivityList } from '@/components/console/ActivityList';
+import { AssistantList } from '@/components/console/AssistantList';
+import { DeviceList } from '@/components/console/DeviceList';
 import { PageHeader, SectionTitle } from '@/components/console/ConsoleShell';
 import { Button } from '@/components/ui/Button';
 import { PasswordField, StrengthMeter } from '@/components/ui/Field';
@@ -86,10 +88,20 @@ export default function SecurityPage() {
           </form>
         </section>
 
-        <section className="animate-rise [animation-delay:100ms]">
-          <SectionTitle aside={<span className="text-[12px] text-fg-ghost">最近 180 天</span>}>活动记录</SectionTitle>
-          <div className="card px-4 py-2 sm:px-5">{logs ? <ActivityList logs={logs} /> : <div className="skeleton my-3 h-64" />}</div>
-        </section>
+        <div className="space-y-8">
+          <section className="animate-rise [animation-delay:60ms]">
+            <SectionTitle>已登录的设备</SectionTitle>
+            <DeviceList onChange={load} />
+          </section>
+          <section className="animate-rise [animation-delay:80ms]">
+            <SectionTitle>已连接的 AI 助手</SectionTitle>
+            <AssistantList onChange={load} />
+          </section>
+          <section className="animate-rise [animation-delay:100ms]">
+            <SectionTitle aside={<span className="text-[12px] text-fg-ghost">最近 180 天</span>}>活动记录</SectionTitle>
+            <div className="card px-4 py-2 sm:px-5">{logs ? <ActivityList logs={logs} /> : <div className="skeleton my-3 h-64" />}</div>
+          </section>
+        </div>
       </div>
     </div>
   );

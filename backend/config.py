@@ -84,9 +84,31 @@ class Settings:
     # 2026 万圣夜纪念徽章：主站彩蛋进阶后生成领取码，用这把钥匙核对（十六进制，和主站推导出的一致）。
     # 没配就不开放领取
     hw26_badge_key: str = field(default_factory=lambda: os.getenv("HW26_BADGE_KEY", "").strip())
+    xm26_badge_key: str = field(default_factory=lambda: os.getenv("XM26_BADGE_KEY", "").strip())
 
     # 登录记录保留天数，启动时清理更早的
     audit_retention_days: int = field(default_factory=lambda: int(os.getenv("AUDIT_RETENTION_DAYS", "180")))
+
+    # ---- OAuth 2.1 / OpenID Connect（见 routers/oauth.py）
+    # 签名私钥（RS256）放在这个目录，一把一个 PEM 文件，不进仓库、不进部署包
+    signing_keys_dir: Path = field(default_factory=lambda: Path(
+        os.getenv("SIGNING_KEYS_DIR") or BACKEND_DIR / "instance" / "keys"))
+    oidc_issuer: str | None = field(default_factory=lambda: os.getenv("OIDC_ISSUER") or None)
+    public_api_url_env: str | None = field(default_factory=lambda: os.getenv("PUBLIC_API_URL") or None)
+    access_token_ttl: int = 3600
+    id_token_ttl: int = 3600
+    code_ttl: int = 60
+    # 续期令牌：30 天不用就失效，一串最长 90 天
+    refresh_idle: timedelta = timedelta(days=30)
+    refresh_absolute: timedelta = timedelta(days=90)
+    # 这台设备上的登录（LockAuth 自己的会话）：同上
+    session_idle: timedelta = timedelta(days=30)
+    session_absolute: timedelta = timedelta(days=90)
+
+    # ---- 私人 AI 助手接各服务的 MCP（见 services/assistants.py；认哪些助手见 services/assistant_clients.json）
+    # 额外的 MCP 资源地址（本机联调用），写法 "http://localhost:5005/api/mcp=lockplan,..."；
+    # 正式地址登记在 services/catalog.py
+    mcp_resources_extra: list[str] = field(default_factory=lambda: _list("MCP_RESOURCES", ""))
 
     def __post_init__(self) -> None:
         if self.is_production and self.jwt_secret_key in ("", DEV_JWT_SECRET):
@@ -101,6 +123,21 @@ class Settings:
         if self.sso_frontend_url:
             return self.sso_frontend_url.rstrip("/")
         return "https://auth.funk-and.love" if self.is_production else "http://localhost:3000"
+
+    @property
+    def issuer(self) -> str:
+        return (self.oidc_issuer or self.frontend_url).rstrip("/")
+
+    @property
+    def public_api_url(self) -> str:
+        """浏览器和其他服务访问后端的地址。生产环境 nginx 把 /api 转给后端；本地前后端分开跑。"""
+        if self.public_api_url_env:
+            return self.public_api_url_env.rstrip("/")
+        return f"{self.issuer}/api" if self.is_production else "http://localhost:5000/api"
+
+    @property
+    def cookie_secure(self) -> bool:
+        return _bool("SESSION_COOKIE_SECURE", self.is_production)
 
 
 settings = Settings()

@@ -16,15 +16,16 @@ from logging.handlers import RotatingFileHandler
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import database
 from config import BACKEND_DIR, settings
 from errors import ApiError, ErrorCode, error_response
-from routers import account, admin, auth
+from routers import account, admin, auth, oauth
+from services import keys
 
-VERSION = "2.0.0"
+VERSION = "2.5.0"
 logger = logging.getLogger("lockauth")
 
 
@@ -55,6 +56,7 @@ async def lifespan(_: FastAPI):
     if database.engine is None:
         database.init_engine()
     database.migrate()
+    keys.ensure()
     logger.info("LockAuth %s 启动（%s）", VERSION, settings.env)
     yield
 
@@ -77,6 +79,30 @@ app.add_middleware(
     expose_headers=["Retry-After"],
     max_age=3600,
 )
+
+# OAuth 的公开接口：任何网页都能读（浏览器里跑的 MCP 客户端要用），但不带 cookie。
+# 这几个接口靠令牌或客户端认证，不认 cookie，所以放开来源没有风险。
+_PUBLIC_CORS_PATHS = ("/.well-known/", "/api/.well-known/", "/api/oauth/token", "/api/oauth/register",
+                      "/api/oauth/revoke", "/api/oauth/userinfo")
+_PUBLIC_CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version",
+    "Access-Control-Max-Age": "3600",
+}
+
+
+@app.middleware("http")
+async def _public_cors(request: Request, call_next):
+    if not request.url.path.startswith(_PUBLIC_CORS_PATHS):
+        return await call_next(request)
+    if request.method == "OPTIONS" and request.headers.get("access-control-request-method"):
+        return Response(status_code=204, headers=_PUBLIC_CORS_HEADERS)
+    response = await call_next(request)
+    if "access-control-allow-credentials" in response.headers:
+        del response.headers["access-control-allow-credentials"]
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    return response
 
 
 @app.exception_handler(ApiError)
@@ -137,6 +163,7 @@ def api_health():
 app.include_router(account.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
+app.include_router(oauth.router)
 
 
 if __name__ == "__main__":

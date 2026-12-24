@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Camera, Check } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { AVATAR_TYPES, avatarError, uploadAvatar } from '@/lib/avatar';
 import { explain } from '@/lib/errors';
 import { formatDate, memberNumber, relativeTime } from '@/lib/format';
 import { isZju, nameError } from '@/lib/validate';
@@ -12,9 +13,6 @@ import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/Field';
 import { Avatar, Badge } from '@/components/ui/bits';
 import { toast } from '@/components/ui/Toast';
-
-const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const AVATAR_MAX = 5 * 1024 * 1024;
 
 export default function ProfilePage() {
   const { user, updateUser } = useAuth();
@@ -36,7 +34,7 @@ export default function ProfilePage() {
     setSaving(true);
     try {
       const res = await api.updateProfile(name.trim());
-      updateUser(res.user, res.token);
+      updateUser(res.user);
       setName(res.user.name);
       toast.success('名字已更新');
     } catch (e2) {
@@ -46,29 +44,13 @@ export default function ProfilePage() {
     }
   };
 
-  // 头像直传到存储：先要签名地址，传完再确认
   const upload = async (file: File) => {
-    if (!AVATAR_TYPES.includes(file.type)) {
-      toast.error('只支持 JPG、PNG、WebP、GIF 图片');
-      return;
-    }
-    if (file.size > AVATAR_MAX) {
-      toast.error('图片不能超过 5 MB');
-      return;
-    }
     setUploading(true);
     try {
-      const ticket = await api.avatarUploadUrl(file.type, file.size);
-      const put = await fetch(ticket.upload_url, { method: 'PUT', headers: ticket.headers, body: file });
-      if (!put.ok) {
-        toast.error('上传失败，请重试');
-        return;
-      }
-      const res = await api.confirmAvatar(ticket.key);
-      updateUser(res.user);
+      updateUser(await uploadAvatar(file, api.avatarUploadUrl, api.confirmAvatar));
       toast.success('头像已更新');
     } catch (e2) {
-      toast.error(explain(e2).message);
+      toast.error(avatarError(e2));
     } finally {
       setUploading(false);
     }

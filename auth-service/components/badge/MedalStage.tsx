@@ -1,10 +1,11 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Component, useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Component, useCallback, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMediaQuery, useReducedMotion } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
 import { Spinner } from '@/components/ui/Spinner';
+import { GHOST, medalDesign, TREE, TREE_DROP, TREE_SPAN } from './medalDesigns';
 import type { MedalInscription } from './medalTextures';
 
 const MedalScene = dynamic(() => import('./MedalScene'), { ssr: false, loading: () => null });
@@ -48,7 +49,11 @@ export function MedalStage({ inscription, flipped, onFlip, reveal, className }: 
   const lite = small || coarse;
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
-  const still = <MedalArt className="absolute inset-[14%]" flipped={flipped} inscription={inscription} />;
+  const still = (
+    <div className="absolute inset-[14%]">
+      <MedalArt badge={inscription.badge} flipped={flipped} inscription={inscription} />
+    </div>
+  );
 
   return (
     <div className={cn('relative aspect-square', className)}>
@@ -71,10 +76,15 @@ export function MedalStage({ inscription, flipped, onFlip, reveal, className }: 
   );
 }
 
-const GHOST = 'M150 0C62 0 0 72 0 172V398Q25 368 50 398T100 398T150 398T200 398T250 398T300 398V172C300 72 238 0 150 0Z';
-
 /** 画出来的纪念章：WebGL 不可用时的替身，也是首页上的小图。 */
-export function MedalArt({ className, flipped = false, inscription }: { className?: string; flipped?: boolean; inscription?: MedalInscription }) {
+export function MedalArt({ badge, className, flipped = false, inscription }: {
+  badge: string;
+  className?: string;
+  flipped?: boolean;
+  inscription?: MedalInscription;
+}) {
+  const design = medalDesign(badge);
+  const [center, middle, edge] = design.enamel;
   return (
     <div className={cn('relative aspect-square rounded-full [container-type:inline-size]', className)} aria-hidden>
       <div
@@ -93,40 +103,96 @@ export function MedalArt({ className, flipped = false, inscription }: { classNam
         </div>
       ) : (
         <div
-          className="absolute inset-[9%] rounded-full shadow-[inset_0_3px_8px_oklch(0_0_0/0.8)]"
-          style={{ background: 'radial-gradient(circle at 50% 40%, #2a2033, #150f1b 70%, #0b080e)', boxShadow: 'inset 0 0 0 1.5px #e8cb8f, inset 0 3px 8px #000' }}
+          className="absolute inset-[9%] rounded-full"
+          style={{ background: `radial-gradient(circle at 50% 40%, ${center}, ${middle} 70%, ${edge})`, boxShadow: 'inset 0 0 0 1.5px #e8cb8f, inset 0 3px 8px #000' }}
         >
-          <svg viewBox="0 0 300 420" className="absolute left-1/2 top-[57%] h-[60%] -translate-x-1/2 -translate-y-1/2 drop-shadow-[2px_4px_4px_oklch(0_0_0/0.7)]">
-            <defs>
-              <linearGradient id="medal-art-gold" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#f2dcaa" />
-                <stop offset=".55" stopColor="#e8cb8f" />
-                <stop offset="1" stopColor="#b78c47" />
-              </linearGradient>
-              <radialGradient id="medal-art-ember">
-                <stop offset="0" stopColor="#fff2d0" />
-                <stop offset=".35" stopColor="#ffb04a" />
-                <stop offset="1" stopColor="#5a2306" />
-              </radialGradient>
-            </defs>
-            <path d={GHOST} fill="url(#medal-art-gold)" />
-            <ellipse cx="104" cy="168" rx="25" ry="33" fill="url(#medal-art-ember)" />
-            <ellipse cx="194" cy="162" rx="23" ry="31" fill="url(#medal-art-ember)" />
-            <ellipse cx="150" cy="262" rx="11" ry="15" fill="#5a3d1a" />
-          </svg>
-          {Array.from({ length: 7 }, (_, i) => {
-            const a = -Math.PI / 2 + ((i - 3) * 19 * Math.PI) / 180;
-            const r = 0.655 / 0.82 / 2;
-            return (
-              <span
-                key={i}
-                className="absolute size-[4.2%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e8cb8f] shadow-[1px_2px_2px_oklch(0_0_0/0.6)]"
-                style={{ left: `${50 + Math.cos(a) * r * 100}%`, top: `${50 + Math.sin(a) * r * 100}%` }}
-              />
-            );
-          })}
+          {design.id === 'christmas-2026' ? <TreeArt /> : <GhostArt />}
         </div>
       )}
     </div>
+  );
+}
+
+// 釉面占整枚章的 82%，图案的尺寸按章面半径算，要换算一下
+const FACE = 0.82;
+
+function GhostArt() {
+  const id = useId();
+  return (
+    <>
+      <svg viewBox="0 0 300 420" className="absolute left-1/2 top-[57%] h-[60%] -translate-x-1/2 -translate-y-1/2 drop-shadow-[2px_4px_4px_oklch(0_0_0/0.7)]">
+        <defs>
+          <linearGradient id={`${id}gold`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#f2dcaa" />
+            <stop offset=".55" stopColor="#e8cb8f" />
+            <stop offset="1" stopColor="#b78c47" />
+          </linearGradient>
+          <radialGradient id={`${id}ember`}>
+            <stop offset="0" stopColor="#fff2d0" />
+            <stop offset=".35" stopColor="#ffb04a" />
+            <stop offset="1" stopColor="#5a2306" />
+          </radialGradient>
+        </defs>
+        <path d={GHOST} fill={`url(#${id}gold)`} />
+        <ellipse cx="104" cy="168" rx="25" ry="33" fill={`url(#${id}ember)`} />
+        <ellipse cx="194" cy="162" rx="23" ry="31" fill={`url(#${id}ember)`} />
+        <ellipse cx="150" cy="262" rx="11" ry="15" fill="#5a3d1a" />
+      </svg>
+      {Array.from({ length: 7 }, (_, i) => {
+        const a = -Math.PI / 2 + ((i - 3) * 19 * Math.PI) / 180;
+        const r = 0.655 / FACE / 2;
+        return (
+          <span
+            key={i}
+            className="absolute size-[4.2%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e8cb8f] shadow-[1px_2px_2px_oklch(0_0_0/0.6)]"
+            style={{ left: `${50 + Math.cos(a) * r * 100}%`, top: `${50 + Math.sin(a) * r * 100}%` }}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+function TreeArt() {
+  const id = useId();
+  return (
+    <svg
+      viewBox="0 0 300 420"
+      className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 overflow-visible drop-shadow-[2px_4px_4px_oklch(0_0_0/0.7)]"
+      style={{ height: `${(TREE_SPAN / FACE / 2) * 100}%`, top: `${50 + (TREE_DROP / FACE / 2) * 100}%` }}
+    >
+      <defs>
+        <linearGradient id={`${id}gold`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#9a7236" />
+          <stop offset=".6" stopColor="#d2ab66" />
+          <stop offset="1" stopColor="#f5e0b0" />
+        </linearGradient>
+        <radialGradient id={`${id}glass`} gradientUnits="userSpaceOnUse" cx="0" cy="1.5" r="12">
+          <stop offset="0" stopColor="#fff6dc" />
+          <stop offset=".45" stopColor="#ffc866" />
+          <stop offset="1" stopColor="#c4701a" />
+        </radialGradient>
+        <radialGradient id={`${id}halo`} gradientUnits="userSpaceOnUse" cx="0" cy="0" r="30">
+          <stop offset="0" stopColor="#ffb648" stopOpacity=".7" />
+          <stop offset="1" stopColor="#ffa63d" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <path d={TREE.trunk} fill="#8f6a35" />
+      {[...TREE.tiers].reverse().map((t) => (
+        <g key={t.top}>
+          <path d={t.path} fill="#3a2509" opacity=".45" transform="translate(0 7)" />
+          <path d={t.path} fill={`url(#${id}gold)`} />
+          <path d={t.wire} fill="none" stroke="#5a3f1a" strokeWidth="3" />
+        </g>
+      ))}
+      <path d={TREE.star} fill="#f7e4b6" transform={`translate(${TREE.starAt.join(' ')})`} />
+      {TREE.bulbs.map(([x, y]) => (
+        <g key={`${x}-${y}`} transform={`translate(${x} ${y})`}>
+          <circle r="30" fill={`url(#${id}halo)`} />
+          <path d={TREE.bulb} fill="#12251d" transform="scale(1.34)" />
+          <path d={TREE.bulb} fill={`url(#${id}glass)`} />
+        </g>
+      ))}
+    </svg>
   );
 }

@@ -98,3 +98,44 @@ def test_closed_without_key(client, db, monkeypatch):
     user = make_user(db)
     r = client.post("/api/auth/me/badges/claim", json={"code": "HW26-11111-11111-11111-11111"}, headers=auth_header(user))
     assert r.status_code == 404
+
+
+# ---------- 圣诞 2026 ----------
+
+def xm_code(minutes: int, run: str = "ABCDEF") -> str:
+    time = "".join(badges.ALPHABET[(minutes >> ((3 - i) * 5)) & 31] for i in range(4))
+    head = time + run
+    sig = badges._base32(hmac.new(bytes.fromhex(settings.xm26_badge_key), f"badge|{head}".encode(), hashlib.sha256).digest(), 10)
+    body = head + sig
+    return "XM26-" + "-".join(body[i:i + 5] for i in range(0, 20, 5))
+
+
+def test_christmas_parse():
+    code = xm_code(34675)
+    claim = badges.parse(code)
+    assert claim.badge == "christmas-2026"
+    assert claim.earned_at.isoformat() == "2026-12-24T17:55:00"  # 北京时间 12-25 01:55
+    # 不带前缀时按签名认出是哪一枚
+    assert badges.parse(code[5:]).badge == "christmas-2026"
+    assert badges.parse(make_code(41234)[5:]).badge == "halloween-2026"
+    # 换了前缀不能当成另一枚
+    assert badges.parse("HW26" + code[4:]) is None
+
+
+def test_two_badges_side_by_side(client, db):
+    user = make_user(db)
+    for code in (make_code(41234), xm_code(34675)):
+        r = client.post("/api/auth/me/badges/claim", json={"code": code}, headers=auth_header(user))
+        assert r.status_code == 200 and r.json()["new"] is True and r.json()["badge"]["serial"] == 1
+    listed = client.get("/api/auth/me/badges", headers=auth_header(user)).json()["badges"]
+    assert {b["badge"] for b in listed} == {"halloween-2026", "christmas-2026"}
+
+
+def test_christmas_closed_alone(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "xm26_badge_key", "")
+    user, admin = make_user(db), make_user(db, email="admin@zju.edu.cn", admin=True)
+    post = lambda code: client.post("/api/auth/me/badges/claim", json={"code": code}, headers=auth_header(user)).status_code
+    assert post("XM26-11111-11111-11111-11111") == 404
+    assert post(make_code(41234)) == 200
+    look = lambda b: client.get(f"/api/admin/badges?badge={b}", headers=auth_header(admin)).json()["available"]
+    assert look("halloween-2026") is True and look("christmas-2026") is False

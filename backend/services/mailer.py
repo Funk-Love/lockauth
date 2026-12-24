@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.utils import formataddr, parseaddr
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
 from config import settings
 
@@ -95,6 +95,9 @@ def _build_message(to: str, subject: str, html: str, text: str) -> MIMEMultipart
     name, addr = parseaddr(settings.mail_default_sender)
     msg["From"] = formataddr((str(Header(name or "Funk & Love", "utf-8")), addr or settings.mail_default_sender))
     msg["To"] = to
+    # 正规邮件必带的两个信头；缺了容易被收件方（如浙大邮箱）判成垃圾邮件
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=(addr or settings.mail_default_sender).rpartition("@")[2] or None)
     msg.attach(MIMEText(text, "plain", "utf-8"))
     msg.attach(MIMEText(html, "html", "utf-8"))
     return msg

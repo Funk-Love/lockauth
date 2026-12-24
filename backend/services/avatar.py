@@ -77,6 +77,23 @@ def upload_url(user_id: int, content_type: str) -> dict:
     return {"upload_url": signed, "key": key, "headers": headers, "expires_in": UPLOAD_SECONDS}
 
 
+def upload_problem(content_type: str | None, size: int | None) -> tuple[str, str] | None:
+    """要上传地址前的检查：返回 (错误信息, 字段)，没问题返回 None。"""
+    if content_type not in CONTENT_TYPES:
+        return "只支持 JPG、PNG、WebP、GIF 图片", "content_type"
+    if size is not None and size > MAX_BYTES:
+        return "图片不能超过 5 MB", "size"
+    return None
+
+
+def key_problem(user_id: int, key: str) -> str | None:
+    """确认上传时的检查：key 必须是这个人目录下的一个文件，而且确实传上去了。"""
+    prefix = user_prefix(user_id)
+    if not key.startswith(prefix) or "/" in key[len(prefix):]:
+        return "上传凭据无效，请重试"
+    return check_uploaded(key)
+
+
 def check_uploaded(key: str) -> str | None:
     """确认上传的对象：返回错误信息，没问题返回 None。"""
     import oss2

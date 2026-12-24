@@ -1,19 +1,21 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ChevronRight, Shield, ShieldOff, UserCheck, UserX } from 'lucide-react';
+import { Camera, Check, ChevronRight, Shield, ShieldOff, UserCheck, UserX } from 'lucide-react';
 import { api, type AuthLog, type Pagination, type User } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { AVATAR_TYPES, avatarError, uploadAvatar } from '@/lib/avatar';
 import { explain } from '@/lib/errors';
 import { formatDate, memberNumber, relativeTime } from '@/lib/format';
-import { useDebounced } from '@/lib/hooks';
-import { isZju } from '@/lib/validate';
+import { useDebounced, useLoader } from '@/lib/hooks';
+import { isZju, nameError } from '@/lib/validate';
 import { cn } from '@/lib/cn';
 import { ActivityList } from '@/components/console/ActivityList';
 import { PageHeader, SectionTitle } from '@/components/console/ConsoleShell';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
+import { TextField } from '@/components/ui/Field';
 import { Avatar, Badge, Empty, Pager, SearchInput, Segmented } from '@/components/ui/bits';
 import { toast } from '@/components/ui/Toast';
 
@@ -44,7 +46,7 @@ function UserBadges({ user }: { user: User }) {
 }
 
 function Members() {
-  const { user: me } = useAuth();
+  const { user: me, updateUser } = useAuth();
   const params = useSearchParams();
   const [status, setStatus] = useState<Status>(() => {
     const s = params.get('status') as Status | null;
@@ -56,44 +58,48 @@ function Members() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [pagination, setPagination] = useState<Pagination | null>(null);
   const [avatars, setAvatars] = useState<Record<string, string | null>>({});
-  const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const [detail, setDetail] = useState<User | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.admin.users({ page, per_page: 20, search: query, status });
-      setUsers(res.users);
-      setPagination(res.pagination);
-      const missing = res.users.map((u) => u.id);
-      if (missing.length) {
-        api
-          .avatars(missing)
-          .then((r) =>
-            setAvatars((prev) => {
-              const next = { ...prev };
-              for (const [id, a] of Object.entries(r.avatars)) next[id] = a.avatar_url;
-              return next;
-            }),
-          )
-          .catch(() => {});
-      }
-    } catch (err) {
-      toast.error(explain(err).message);
-      setUsers((u) => u ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }, [page, query, status]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const fetchPage = useCallback(
+    () =>
+      api.admin.users({ page, per_page: 20, search: query, status }).then(
+        (res) => {
+          setUsers(res.users);
+          setPagination(res.pagination);
+          const missing = res.users.map((u) => u.id);
+          if (missing.length) {
+            api
+              .avatars(missing)
+              .then((r) =>
+                setAvatars((prev) => {
+                  const next = { ...prev };
+                  for (const [id, a] of Object.entries(r.avatars)) next[id] = a.avatar_url;
+                  return next;
+                }),
+              )
+              .catch(() => {});
+          }
+        },
+        (err) => {
+          toast.error(explain(err).message);
+          setUsers((u) => u ?? []);
+        },
+      ),
+    [page, query, status],
+  );
+  const { loading } = useLoader(JSON.stringify([page, query, status]), fetchPage);
 
   const replace = (next: User) => {
     setUsers((list) => list?.map((u) => (u.id === next.id ? next : u)) ?? null);
     setDetail((d) => (d?.id === next.id ? next : d));
+  };
+
+  // 名字或头像改了：列表、详情、头像缓存一起换
+  const edited = (next: User) => {
+    replace(next);
+    setAvatars((prev) => ({ ...prev, [next.id]: next.avatar_url ?? null }));
+    if (next.id === me?.id) updateUser(next); // 改的是自己：侧栏里的名字和头像也跟着变
   };
 
   const confirm = async () => {
@@ -237,7 +243,14 @@ function Members() {
         }
       />
 
-      <MemberDrawer user={detail} avatar={detail ? avatars[detail.id] : null} onClose={() => setDetail(null)} onAction={(user, kind) => setPending({ user, kind })} self={detail?.id === me?.id} />
+      <MemberDrawer
+        user={detail}
+        avatar={detail ? avatars[detail.id] : null}
+        onClose={() => setDetail(null)}
+        onAction={(user, kind) => setPending({ user, kind })}
+        onEdited={edited}
+        self={detail?.id === me?.id}
+      />
     </div>
   );
 }
@@ -265,12 +278,14 @@ function MemberDrawer({
   self,
   onClose,
   onAction,
+  onEdited,
 }: {
   user: User | null;
   avatar?: string | null;
   self: boolean;
   onClose: () => void;
   onAction: (user: User, kind: 'status' | 'role') => void;
+  onEdited: (user: User) => void;
 }) {
   // 记下这份数据属于谁，切换成员时旧数据自然作废
   const [loaded, setLoaded] = useState<{ id: number; logs: AuthLog[]; blacklisted: boolean } | null>(null);
@@ -302,6 +317,8 @@ function MemberDrawer({
               <p className="font-mono text-[12px] text-fg-ghost">No.{memberNumber(user.id)}</p>
             </div>
           </div>
+
+          <ProfileEditor key={user.id} user={user} avatar={avatar} onEdited={onEdited} />
 
           <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[12px] border border-line-soft bg-line-soft">
             {[
@@ -343,6 +360,108 @@ function MemberDrawer({
         </div>
       )}
     </Dialog>
+  );
+}
+
+/** 管理员代改名字和头像。规则和成员本人在个人资料页改的一样 */
+function ProfileEditor({ user, avatar, onEdited }: { user: User; avatar?: string | null; onEdited: (user: User) => void }) {
+  const [name, setName] = useState(user.name);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const dirty = name.trim() !== user.name;
+  const hasAvatar = !!(avatar ?? user.avatar_url);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const err = nameError(name);
+    setError(err);
+    if (err || !dirty) return;
+    setSaving(true);
+    try {
+      const res = await api.admin.rename(user.id, name.trim());
+      onEdited(res.user);
+      setName(res.user.name);
+      toast.success('名字已更新');
+    } catch (e2) {
+      setError(explain(e2).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const upload = async (file: File) => {
+    setUploading(true);
+    try {
+      const next = await uploadAvatar(
+        file,
+        (type, size) => api.admin.avatarUploadUrl(user.id, type, size),
+        (key) => api.admin.confirmAvatar(user.id, key),
+      );
+      onEdited(next);
+      toast.success('头像已更新');
+    } catch (e2) {
+      toast.error(avatarError(e2));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      onEdited((await api.admin.removeAvatar(user.id)).user);
+      toast.success('头像已移除');
+    } catch (e2) {
+      toast.error(explain(e2).message);
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  return (
+    <div>
+      <SectionTitle>资料</SectionTitle>
+      <form onSubmit={save} className="flex items-start gap-2">
+        <TextField
+          label="名字"
+          value={name}
+          maxLength={50}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(null);
+          }}
+          error={error}
+          wrapperClassName="flex-1"
+        />
+        <Button type="submit" variant="primary" className="mt-[29px]" disabled={!dirty} loading={saving} icon={<Check className="size-4" />}>
+          保存
+        </Button>
+      </form>
+      <input
+        ref={picker}
+        type="file"
+        accept={AVATAR_TYPES.join(',')}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void upload(file);
+        }}
+      />
+      <div className="flex gap-2">
+        <Button size="sm" variant="secondary" className="flex-1" loading={uploading} disabled={removing} onClick={() => picker.current?.click()} icon={<Camera className="size-3.5" />}>
+          {hasAvatar ? '更换头像' : '上传头像'}
+        </Button>
+        {hasAvatar && (
+          <Button size="sm" variant="ghost" className="flex-1" loading={removing} disabled={uploading} onClick={remove}>
+            移除头像
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

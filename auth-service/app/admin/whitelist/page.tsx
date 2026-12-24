@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { PenLine, Plus, Trash2 } from 'lucide-react';
 import { api, type Pagination, type WhitelistEntry } from '@/lib/api';
 import { explain } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
-import { useDebounced } from '@/lib/hooks';
+import { useDebounced, useLoader } from '@/lib/hooks';
 import { emailError, isZju, normalizeEmail } from '@/lib/validate';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '@/components/console/ConsoleShell';
@@ -23,27 +23,24 @@ export default function WhitelistPage() {
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<WhitelistEntry[] | null>(null);
   const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [removing, setRemoving] = useState<WhitelistEntry | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.admin.whitelist({ page, per_page: 20, search: query });
-      setItems(res.whitelist);
-      setPagination(res.pagination);
-    } catch (err) {
-      toast.error(explain(err).message);
-      setItems((x) => x ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }, [page, query]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const fetchPage = useCallback(
+    () =>
+      api.admin.whitelist({ page, per_page: 20, search: query }).then(
+        (res) => {
+          setItems(res.whitelist);
+          setPagination(res.pagination);
+        },
+        (err) => {
+          toast.error(explain(err).message);
+          setItems((x) => x ?? []);
+        },
+      ),
+    [page, query],
+  );
+  const { loading, reload: load } = useLoader(JSON.stringify([page, query]), fetchPage);
 
   return (
     <div>
@@ -145,13 +142,17 @@ function WhitelistDialog({ editing, onClose, onSaved }: { editing: Editing; onCl
   const [busy, setBusy] = useState(false);
   const entry = editing?.mode === 'edit' ? editing.entry : null;
 
-  useEffect(() => {
-    if (!editing) return;
-    setEmail(entry?.email ?? '');
-    setName(entry?.name ?? '');
-    setNote(entry?.note ?? '');
-    setError(null);
-  }, [editing, entry]);
+  // 每次打开时按当前条目填表（渲染期按 editing 的变化调整 state，不走 effect）
+  const [shown, setShown] = useState<Editing>(null);
+  if (editing !== shown) {
+    setShown(editing);
+    if (editing) {
+      setEmail(entry?.email ?? '');
+      setName(entry?.name ?? '');
+      setNote(entry?.note ?? '');
+      setError(null);
+    }
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

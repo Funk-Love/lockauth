@@ -34,32 +34,37 @@ export function EmailWithCode({ purpose, email, onEmail, sent, onSent, error, on
   const [left, start] = useCountdown();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [state, setState] = useState<EmailState>({ kind: 'idle' });
   const debounced = useDebounced(normalizeEmail(email), 450);
+  // 白名单查询结果，记下是哪个邮箱查的；其余状态都能直接从邮箱算出来
+  const [checked, setChecked] = useState<{ email: string; state: EmailState } | null>(null);
+  const needsCheck = purpose === 'register' && isEmail(debounced) && !isZju(debounced);
+  const state: EmailState =
+    purpose !== 'register' || !isEmail(debounced)
+      ? { kind: 'idle' }
+      : isZju(debounced)
+        ? { kind: 'zju' }
+        : checked?.email === debounced
+          ? checked.state
+          : { kind: 'checking' };
 
   // 注册时：非浙大邮箱去查一下白名单，早点告诉人家能不能注册
   useEffect(() => {
-    if (purpose !== 'register' || !isEmail(debounced)) {
-      setState({ kind: 'idle' });
-      return;
-    }
-    if (isZju(debounced)) {
-      setState({ kind: 'zju' });
-      return;
-    }
+    if (!needsCheck) return;
     let cancelled = false;
-    setState({ kind: 'checking' });
-    api
-      .checkWhitelist(debounced)
-      .then((r) => {
+    api.checkWhitelist(debounced).then(
+      (r) => {
         if (cancelled) return;
-        setState(r.is_whitelisted ? { kind: 'alumni', name: r.whitelist_info?.name ?? null } : { kind: 'unknown' });
-      })
-      .catch(() => !cancelled && setState({ kind: 'idle' }));
+        setChecked({
+          email: debounced,
+          state: r.is_whitelisted ? { kind: 'alumni', name: r.whitelist_info?.name ?? null } : { kind: 'unknown' },
+        });
+      },
+      () => !cancelled && setChecked({ email: debounced, state: { kind: 'idle' } }),
+    );
     return () => {
       cancelled = true;
     };
-  }, [debounced, purpose]);
+  }, [debounced, needsCheck]);
 
   const blocked = purpose === 'register' && state.kind === 'unknown';
 
@@ -89,7 +94,7 @@ export function EmailWithCode({ purpose, email, onEmail, sent, onSent, error, on
     }
   };
 
-  const hint = sent ? '验证码已发送，10 分钟内有效。' : null;
+  const hint = sent ? '验证码已发送，10 分钟内有效。没收到的话，看看垃圾邮件。' : null;
   const unknownMsg = blocked ? '此邮箱不在白名单中。校友请联系管理员添加。' : null;
 
   return (

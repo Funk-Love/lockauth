@@ -100,3 +100,58 @@ def test_admin_redirects_list_and_validation(client, db):
     assert rules[0]["adder"]["id"] == admin.id
     upd = client.put(f"/api/admin/redirects/{rules[0]['id']}", json={"note": "  Vite  "}, headers=h).json()
     assert upd["rule"]["note"] == "Vite" and upd["rule"]["enabled"] is False
+
+
+@pytest.mark.parametrize("raw,ok", [
+    ("https://plan.funk-and.love/auth/callback", True),
+    ("http://localhost:3000-3010", True),
+    ("http://192.168.1.20:3000-3010", True),
+    ("https://*.example.com", True),
+    ("http://example.com", False),
+    ("https://a.*.example.com", False),
+])
+def test_admin_rules(raw, ok):
+    rule, error = clean_rule(raw)
+    assert (rule is not None) is ok and (error is None) is ok
+
+
+@pytest.mark.parametrize("uri,ok", [
+    ("https://plan.funk-and.love/auth/callback", True),
+    ("https://PLAN.funk-and.love/auth/callback", True),
+    ("https://plan.funk-and.love/other", False),
+    ("https://plan.funk-and.love/auth/callback?x=1", False),
+    ("https://plan.funk-and.love/auth/callback#x", False),
+    (" https://plan.funk-and.love/auth/callback", False),
+    ("http://localhost:3005/api/auth/callback", True),
+    ("http://localhost:3011/api/auth/callback", False),
+    ("https://cloud.funk-and.love/api/auth/callback", False),
+])
+def test_oauth_redirects_use_the_one_list(uri, ok):
+    from services.redirects import is_oauth_redirect
+    rules = ["https://plan.funk-and.love/auth/callback", "http://localhost:3000-3010"]
+    assert is_oauth_redirect(uri, rules) is ok
+
+
+def test_key_rotation_prepublishes(monkeypatch):
+    import os
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+
+    from config import settings
+    from services import keys
+
+    tmp_path = Path(tempfile.mkdtemp(prefix="rotate-", dir=os.path.join(os.path.dirname(__file__), "..", ".pytest_cache")))
+    monkeypatch.setattr(settings, "signing_keys_dir", tmp_path)
+    keys._invalidate()
+    first = keys.generate()
+    assert keys.signing_key().kid == first.kid
+    second = keys.generate()
+    # 新钥刚生成：已经公开，但还不用它签
+    assert {k["kid"] for k in keys.jwks()["keys"]} == {first.kid, second.kid}
+    assert keys.signing_key().kid == first.kid
+    later = datetime.now(timezone.utc) + keys.PUBLISH_DELAY + timedelta(minutes=1)
+    monkeypatch.setattr(keys, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: later),
+                                                          "strptime": datetime.strptime, "min": datetime.min}))
+    assert keys.signing_key().kid == second.kid
+    keys._invalidate()

@@ -1,19 +1,20 @@
-"""/api/auth：登录、注册、验证码、Token，以及给其他服务用的校验与头像接口。
+"""/api/auth：登录、注册、验证码、这台设备的登录（会话），以及给其他服务用的校验与头像接口。
 
 路径、请求体、返回结构都与 Flask 版一致；新接口在文件后半部分。
+OAuth / OIDC 的授权码、换令牌等在 routers/oauth.py。
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from config import settings
 from database import get_db
-from deps import RequestMeta, admin_user, current_user, request_meta, service_caller, token_payload
+from deps import RequestMeta, admin_user, current_user, request_meta, require_console, service_caller, token_payload
 from errors import ApiError, ErrorCode, invalid
 from models import EmailBlacklist, EmailWhitelist, User
 from ratelimit import enforce, limiter, too_many
@@ -32,13 +33,14 @@ from security import (
     TokenInvalid,
     burn_password_check,
     check_password,
-    create_token,
+    create_legacy_token,
     decode_token,
     hash_password,
+    issue_access_token,
     issued_before_password_change,
 )
-from services import audit, avatar, codes, mailer
-from services.catalog import service_for_url
+from services import audit, avatar, codes, mailer, sessions
+from services.catalog import CONSOLE_AUDIENCE, service_for_url
 from services.redirects import allowed_rules, build_redirect_url, is_allowed_redirect_uri
 from validation import (
     check_email_allowed,
@@ -69,6 +71,20 @@ def _redirect_for(db: Session, redirect_uri: str | None, token: str, user: User)
     if not is_allowed_redirect_uri(redirect_uri, allowed_rules(db)):
         return None, None, True
     return build_redirect_url(redirect_uri, token, user), service_for_url(redirect_uri), False
+
+
+def console_token(user: User, session) -> tuple[str, int]:
+    """LockAuth 控制台自己用的访问令牌：aud=lockauth，挂在这台设备的会话上，1 小时。"""
+    return issue_access_token(user, CONSOLE_AUDIENCE, client_id=CONSOLE_AUDIENCE, scope="openid profile email",
+                              auth_time=int(session.auth_time.replace(tzinfo=timezone.utc).timestamp()),
+                              sid=session.id)
+
+
+def _check_origin(request: Request) -> None:
+    """靠 cookie 认人的接口：除了 SameSite=Lax，再拦一道跨站来源。"""
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    if origin and origin not in {settings.frontend_url, *(o.rstrip("/") for o in settings.cors_origins)}:
+        raise ApiError(ErrorCode.PERMISSION_DENIED, "来源不受信任", 403)
 
 
 # ---------------------------------------------------------------- 公开配置
@@ -154,8 +170,7 @@ def register(body: RegisterBody, db: Session = Depends(get_db), meta: RequestMet
     db.commit()
 
     data: dict = {"success": True, "message": "注册成功", "user": user.to_dict()}
-    token = create_token(user)
-    redirect_url, service, rejected = _redirect_for(db, body.redirect_uri, token, user)
+    redirect_url, service, rejected = _redirect_for(db, body.redirect_uri, create_legacy_token(user), user)
     if redirect_url:
         data["redirect_url"] = redirect_url
     audit.record(db, "register", meta, user=user, service=service,
@@ -164,7 +179,8 @@ def register(body: RegisterBody, db: Session = Depends(get_db), meta: RequestMet
 
 
 @router.post("/login")
-def login(body: LoginBody, db: Session = Depends(get_db), meta: RequestMeta = Depends(request_meta)):
+def login(body: LoginBody, request: Request, response: Response, db: Session = Depends(get_db),
+          meta: RequestMeta = Depends(request_meta)):
     enforce(f"login:{meta.ip}", 20, 60)
     email = normalize_email(body.email)
     password = require(body.password, "password")
@@ -191,12 +207,21 @@ def login(body: LoginBody, db: Session = Depends(get_db), meta: RequestMeta = De
     if _blacklisted(db, email):
         raise fail(ErrorCode.AUTH_EMAIL_BLACKLISTED, "该邮箱已被封禁", user)
 
+    _check_origin(request)
     limiter.reset(fail_key)
     user.last_login = datetime.utcnow()
     db.commit()
-    token = create_token(user)
-    data: dict = {"success": True, "message": "登录成功", "token": token, "user": user.to_dict()}
-    redirect_url, service, rejected = _redirect_for(db, body.redirect_uri, token, user)
+    # 换掉这台设备上原来的登录（换号、重新输密码），新开一个
+    previous = sessions.read(db, request)
+    if previous:
+        sessions.revoke(db, previous)
+    session, cookie = sessions.create(db, user, meta)
+    sessions.set_cookie(response, cookie)
+    token, expires_in = console_token(user, session)
+    data: dict = {"success": True, "message": "登录成功", "token": token, "expires_in": expires_in,
+                  "user": user.to_dict()}
+    # 旧版 ?redirect_uri= 回跳：过渡期照旧带 HS256 令牌
+    redirect_url, service, rejected = _redirect_for(db, body.redirect_uri, create_legacy_token(user), user)
     if redirect_url:
         data["redirect_url"] = redirect_url
     audit.record(db, "login", meta, user=user, service=service,
@@ -211,6 +236,8 @@ def _eligible_user(db: Session, payload: dict) -> User:
         raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "用户不存在", 401)
     if issued_before_password_change(payload, user):
         raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "密码已修改，请重新登录", 401)
+    if payload.get("sid") and not sessions.is_active(db, payload["sid"]):
+        raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "登录已失效，请重新登录", 401)
     if not user.is_active:
         raise ApiError(ErrorCode.AUTH_ACCOUNT_DISABLED, "账号已被禁用", 401)
     if _blacklisted(db, user.email):
@@ -220,8 +247,40 @@ def _eligible_user(db: Session, payload: dict) -> User:
 
 @router.post("/refresh")
 def refresh(payload: dict = Depends(token_payload), db: Session = Depends(get_db)):
+    """旧版：拿旧令牌换新的旧令牌。过渡期给还没切换的接入方用，之后下线。"""
+    if not payload.get("legacy"):
+        # 新令牌不能拿来换 7 天的旧令牌（那样 aud 的限制就白做了）；新版续期走 /api/oauth/token
+        raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "请使用 /api/oauth/token 续期", 401)
     user = _eligible_user(db, payload)
-    return {"success": True, "message": "Token 刷新成功", "token": create_token(user), "user": user.to_dict()}
+    return {"success": True, "message": "Token 刷新成功", "token": create_legacy_token(user), "user": user.to_dict()}
+
+
+# ---------------------------------------------------------------- 这台设备的登录（会话 cookie）
+
+@router.post("/session")
+def current_session(request: Request, db: Session = Depends(get_db), meta: RequestMeta = Depends(request_meta)):
+    """控制台打开时、令牌快过期时调：凭会话 cookie 换一张 1 小时的控制台令牌。"""
+    _check_origin(request)
+    enforce(f"session:{meta.ip}", 120, 60)
+    session = sessions.read(db, request, meta)
+    if not session:
+        raise ApiError(ErrorCode.AUTH_INVALID_TOKEN, "未登录", 401)
+    user = db.get(User, session.user_id)
+    token, expires_in = console_token(user, session)
+    return {"success": True, "token": token, "expires_in": expires_in, "user": user.to_dict()}
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db),
+           meta: RequestMeta = Depends(request_meta)):
+    """退出这台设备：会话和在这台设备上授权给各服务的续期令牌一起作废。"""
+    _check_origin(request)
+    session = sessions.read(db, request)
+    if session:
+        sessions.revoke(db, session)
+        audit.record(db, "logout", meta, user=db.get(User, session.user_id))
+    sessions.clear_cookie(response)
+    return {"success": True, "message": "已退出登录"}
 
 
 @router.get("/me")
@@ -245,6 +304,8 @@ def verify_token(body: TokenBody, request: Request, db: Session = Depends(get_db
         return {"success": True, "valid": False, "message": "用户不存在"}
     if issued_before_password_change(payload, user):
         return {"success": True, "valid": False, "message": "密码已修改，请重新登录"}
+    if payload.get("sid") and not sessions.is_active(db, payload["sid"]):
+        return {"success": True, "valid": False, "message": "登录已失效，请重新登录"}
     if not user.is_active:
         return {"success": True, "valid": False, "message": "用户账号已被禁用"}
     if _blacklisted(db, user.email):
@@ -287,6 +348,7 @@ def reset_password(body: ResetPasswordBody, db: Session = Depends(get_db), meta:
     user.password_hash = hash_password(password)
     user.password_changed_at = datetime.utcnow()
     db.commit()
+    sessions.revoke_user(db, user.id)
     limiter.reset(f"login-fail:{email}")
     audit.record(db, "reset_password", meta, user=user)
     return {"success": True, "message": "密码重置成功"}
@@ -368,7 +430,8 @@ def service_users(style: str = Query(default="avatarmd"), db: Session = Depends(
 @router.post("/sso/authorize")
 def sso_authorize(body: AuthorizeBody, payload: dict = Depends(token_payload), db: Session = Depends(get_db),
                   meta: RequestMeta = Depends(request_meta)):
-    """已经在 Auth 登录过的人，从其他服务过来时不用再输密码。"""
+    """旧版：已经在 Auth 登录过的人，从其他服务过来时不用再输密码。新版走 /api/oauth/authorize。"""
+    require_console(payload)
     redirect_uri = (body.redirect_uri or "").strip()
     if not redirect_uri:
         raise invalid("请提供 redirect_uri", "redirect_uri")
@@ -377,7 +440,7 @@ def sso_authorize(body: AuthorizeBody, payload: dict = Depends(token_payload), d
     user = _eligible_user(db, payload)
     user.last_login = datetime.utcnow()
     db.commit()
-    token = create_token(user)
+    token = create_legacy_token(user)
     service = service_for_url(redirect_uri)
     audit.record(db, "sso_authorize", meta, user=user, service=service)
     return {"success": True, "redirect_url": build_redirect_url(redirect_uri, token, user), "service": service,
